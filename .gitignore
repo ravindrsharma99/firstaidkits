@@ -1,0 +1,36 @@
+# ---- OS / editor ----
+.DS_Store
+Thumbs.db
+.idea/
+.vscode/
+*.swp
+
+# ---- Environment / secrets ----
+.env
+.env.*
+!.env.example
+
+# ---- Python / FastAPI backend ----
+__pycache__/
+*.py[cod]
+*.egg-info/
+.venv/
+venv/
+.pytest_cache/
+.coverage
+htmlcov/
+*.sqlite3
+*.db
+
+# ---- Node / Next.js frontend ----
+node_modules/
+.next/
+out/
+next-env.d.ts
+npm-debug.log*
+yarn-error.log*
+
+# ---- Misc ----
+*.log
+/tmp/
+*.tsbuildinfo
