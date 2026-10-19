@@ -1,7 +1,12 @@
+"use client";
+
 import Link from "next/link";
 import { Cross, ShieldCheck, Truck, RotateCcw, Phone } from "lucide-react";
+import { useShippingPolicy, freeDeliveryCopy } from "@/lib/shipping-policy";
 
 export function Footer() {
+  const { data: policy } = useShippingPolicy();
+  const freeDelivery = freeDeliveryCopy(policy);
   return (
     <footer className="bg-brand-900 text-brand-100 mt-16">
       <div className="container-px py-12 grid grid-cols-2 md:grid-cols-4 gap-8">
@@ -33,7 +38,9 @@ export function Footer() {
         <div>
           <h4 className="font-semibold text-white mb-3 text-sm">Why FirstAidPro</h4>
           <ul className="space-y-2 text-sm">
-            <li className="flex items-center gap-2"><Truck className="h-4 w-4 text-heal-400" /> FREE delivery above ₹400</li>
+            {freeDelivery && (
+              <li className="flex items-center gap-2"><Truck className="h-4 w-4 text-heal-400" /> {freeDelivery}</li>
+            )}
             <li className="flex items-center gap-2"><ShieldCheck className="h-4 w-4 text-heal-400" /> Genuine, certified products</li>
             <li className="flex items-center gap-2"><RotateCcw className="h-4 w-4 text-heal-400" /> Easy returns</li>
             <li className="flex items-center gap-2"><Phone className="h-4 w-4 text-heal-400" /> +91 124 400 0000</li>

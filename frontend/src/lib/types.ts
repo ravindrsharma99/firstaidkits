@@ -5,6 +5,12 @@ export interface ProductImage {
   alt_text?: string | null;
 }
 
+/** One line of a kit manifest ("what's inside the box"). */
+export interface ProductContent {
+  qty: number;
+  name: string;
+}
+
 export interface Product {
   id: string;
   name: string;
@@ -22,6 +28,8 @@ export interface Product {
   images: ProductImage[];
   description?: string | null;
   weight_grams?: number;
+  /** Kit manifest — present on the detail endpoint only; null/absent for plain supplies. */
+  contents?: ProductContent[] | null;
 }
 
 export interface Category {
@@ -193,12 +201,142 @@ export interface ShippingZone {
   eta_max: number | null;
 }
 
+/** Public payload of GET /shipping/policy (storefront marketing copy source of truth). */
+export interface ShippingPolicy {
+  free_shipping_enabled: boolean;
+  free_shipping_threshold: string;
+  comparison_operator: string;
+  rule?: string;
+}
+
+// ---------------------------------------------------------------------------
+// Public site configuration (GET /site/config) — drives storefront gating.
+// ---------------------------------------------------------------------------
+
+export interface SiteFeatures {
+  cod_enabled: boolean;
+  guest_checkout: boolean;
+  reviews_enabled: boolean;
+  corporate_quotes_enabled: boolean;
+  prescription_flow_enabled: boolean;
+  kit_builder_enabled: boolean;
+  maintenance_mode: boolean;
+}
+
+export type FeatureFlagKey = keyof SiteFeatures;
+
+export interface SiteConfig {
+  features: SiteFeatures;
+  maintenance_mode: boolean;
+  shipping: {
+    free_shipping_enabled: boolean;
+    free_shipping_threshold: string;
+    comparison_operator: string;
+  };
+  payments: {
+    cod_enabled: boolean;
+    mock_mode: boolean;
+    active_gateway: string;
+  };
+}
+
 export interface ShippingConfig {
   free_shipping_enabled: boolean;
   free_shipping_threshold: string;
   comparison_operator: string;
   eligible_delivery_modes: string[];
   zones: ShippingZone[];
+}
+
+// ---------------------------------------------------------------------------
+// Admin platform settings (feature flags / payments / couriers / zones).
+// ---------------------------------------------------------------------------
+
+export type FeatureFlagGroup = "checkout" | "catalog" | "operations";
+
+export interface AdminFeatureFlag {
+  key: FeatureFlagKey;
+  label: string;
+  description: string;
+  group: FeatureFlagGroup;
+  enabled: boolean;
+}
+
+export interface AdminPaymentGateway {
+  code: string;
+  name: string;
+  enabled: boolean;
+  supports_mock: boolean;
+  live_configured: boolean;
+}
+
+export interface AdminPaymentsConfig {
+  active_gateway: string;
+  mock_mode: boolean;
+  gateways: AdminPaymentGateway[];
+  cod_enabled: boolean;
+}
+
+export interface AdminPaymentsUpdate {
+  mock_mode?: boolean;
+  active_gateway?: string;
+  gateways?: Record<string, boolean>;
+}
+
+export interface AdminCourier {
+  code: string;
+  name: string;
+  enabled: boolean;
+  has_live: boolean;
+  live_configured: boolean;
+  mock_mode?: boolean;
+}
+
+export type DeliveryMethod = "standard" | "express" | "same_day" | "store_pickup";
+
+export interface AdminDeliveryZone {
+  id: string;
+  name: string;
+  pincode_prefix: string;
+  delivery_method: DeliveryMethod;
+  base_charge: string;
+  cod_allowed: boolean;
+  eta_days_min: number;
+  eta_days_max: number;
+}
+
+export interface DeliveryZoneInput {
+  name: string;
+  pincode_prefix: string;
+  delivery_method: DeliveryMethod;
+  base_charge: string;
+  cod_allowed: boolean;
+  eta_days_min: number;
+  eta_days_max: number;
+}
+
+export type DeliveryZoneUpdate = Partial<DeliveryZoneInput>;
+
+export interface AdminNotification {
+  id: string;
+  user_id: string | null;
+  channel: string;
+  template: string;
+  recipient: string;
+  subject: string | null;
+  status: string;
+  provider: string | null;
+  provider_ref: string | null;
+  error: string | null;
+  created_at: string | null;
+  sent_at: string | null;
+}
+
+export interface AdminNotificationsPage {
+  items: AdminNotification[];
+  total: number;
+  page: number;
+  page_size: number;
 }
 
 /** One row of GET /prescriptions/pending. */

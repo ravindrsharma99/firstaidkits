@@ -11,8 +11,10 @@ import {
   Clock,
   Gauge,
   HeartPulse,
+  ListChecks,
   MapPin,
   Package,
+  PackageCheck,
   RotateCcw,
   ShoppingCart,
   ShieldCheck,
@@ -21,6 +23,8 @@ import {
 } from "lucide-react";
 import { api, ApiError } from "@/lib/api";
 import { formatINR, cn } from "@/lib/utils";
+import { useShippingPolicy, freeDeliveryCopy } from "@/lib/shipping-policy";
+import { useSiteConfig } from "@/lib/site-config";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Badge } from "@/components/ui/badge";
@@ -102,6 +106,10 @@ export default function ProductDetailPage({ params }: { params: { slug: string }
     queryFn: () => api.product(slug),
   });
   const { data: categories } = useQuery({ queryKey: ["categories"], queryFn: api.categories });
+  const { data: policy } = useShippingPolicy();
+  const { config } = useSiteConfig();
+  const reviewsEnabled = config.features.reviews_enabled;
+  const prescriptionEnabled = config.features.prescription_flow_enabled;
 
   // Availability check: does the product come back when "in stock only" is applied?
   const stockQ = useQuery({
@@ -206,6 +214,11 @@ export default function ProductDetailPage({ params }: { params: { slug: string }
   const relatedItems = (related?.items ?? []).filter((p) => p.id !== product.id).slice(0, 4);
   const reviewItems = (reviews?.items ?? []) as ReviewItem[];
 
+  // Kit manifest ("what's inside")
+  const contents = product.contents ?? [];
+  const totalPieces = contents.reduce((n, c) => n + c.qty, 0);
+  const freeDelivery = freeDeliveryCopy(policy);
+
   return (
     <div className="container-px py-8">
       {/* Breadcrumb */}
@@ -300,15 +313,40 @@ export default function ProductDetailPage({ params }: { params: { slug: string }
             <Badge variant={inStock ? "success" : "destructive"}>
               {stockQ.isLoading ? "Checking stock…" : inStock ? "In stock" : "Out of stock"}
             </Badge>
+            {contents.length > 0 && (
+              <Badge variant="info"><ListChecks className="mr-1 h-3 w-3" /> {totalPieces} items inside</Badge>
+            )}
           </div>
 
-          {product.requires_prescription && (
+          {product.requires_prescription && prescriptionEnabled && (
             <div className="mt-4 rounded-lg border border-amber-300 bg-amber-50 p-3 text-sm text-amber-900">
               This item contains prescription-only medicines. A valid doctor&apos;s prescription must be uploaded and verified before dispatch.
             </div>
           )}
 
           <p className="mt-4 text-sm leading-relaxed text-muted-foreground">{product.description}</p>
+
+          {/* Kit manifest — hidden entirely when the product has no contents */}
+          {contents.length > 0 && (
+            <Card className="mt-4">
+              <CardContent className="p-4">
+                <p className="flex items-center gap-2 text-sm font-semibold">
+                  <PackageCheck className="h-4 w-4 text-heal-600" /> What&apos;s inside this kit
+                </p>
+                <p className="mt-0.5 text-xs text-muted-foreground">
+                  {totalPieces} piece{totalPieces === 1 ? "" : "s"} in this kit
+                </p>
+                <ul className="mt-3 divide-y rounded-lg border bg-muted/30 text-sm">
+                  {contents.map((c, i) => (
+                    <li key={`${c.name}-${i}`} className="flex items-center justify-between gap-3 px-3 py-2">
+                      <span className="text-foreground">{c.name}</span>
+                      <span className="shrink-0 font-mono text-xs font-semibold text-brand-700">{c.qty} ×</span>
+                    </li>
+                  ))}
+                </ul>
+              </CardContent>
+            </Card>
+          )}
 
           {/* Specs */}
           <dl className="mt-4 grid grid-cols-2 gap-x-4 gap-y-2 rounded-lg border bg-muted/30 p-4 text-sm">
@@ -317,7 +355,13 @@ export default function ProductDetailPage({ params }: { params: { slug: string }
             <div className="flex items-center gap-2 text-muted-foreground"><ShieldCheck className="h-4 w-4" /> GST rate</div>
             <dd className="font-medium">{product.gst_rate}%</dd>
             <div className="flex items-center gap-2 text-muted-foreground"><Truck className="h-4 w-4" /> Free shipping</div>
-            <dd className="font-medium">On orders above ₹400</dd>
+            <dd className="font-medium">
+              {policy?.free_shipping_enabled
+                ? `On orders above ${formatINR(policy.free_shipping_threshold)}`
+                : policy
+                ? "Charges calculated at checkout"
+                : "—"}
+            </dd>
           </dl>
 
           {/* Quantity + actions */}
@@ -382,7 +426,9 @@ export default function ProductDetailPage({ params }: { params: { slug: string }
                           ? "Your order qualifies for FREE delivery."
                           : svc.amount_to_free_shipping
                           ? `Add ${formatINR(svc.amount_to_free_shipping)} more to unlock FREE delivery.`
-                          : "Free delivery on orders above ₹400."}
+                          : policy?.free_shipping_enabled
+                          ? freeDelivery + "."
+                          : "Delivery charges calculated at checkout."}
                       </p>
                       {svc.delivery_options?.length > 0 && (
                         <p className="mt-1 text-xs opacity-80">{svc.delivery_options.length} delivery option(s) available for this PIN code.</p>
@@ -400,16 +446,25 @@ export default function ProductDetailPage({ params }: { params: { slug: string }
 
           {/* Trust strip */}
           <div className="mt-4 grid grid-cols-3 gap-2 text-center text-xs text-muted-foreground">
-            {[
-              { i: Truck, t: "Free shipping above ₹400" },
+            {([
+              policy
+                ? {
+                    i: Truck,
+                    t: policy.free_shipping_enabled
+                      ? `Free shipping above ${formatINR(policy.free_shipping_threshold)}`
+                      : "Delivery across India",
+                  }
+                : null,
               { i: RotateCcw, t: "7-day easy returns" },
               { i: Clock, t: "Dispatch within 24h" },
-            ].map((x) => (
-              <div key={x.t} className="rounded-lg border p-3">
-                <x.i className="mx-auto mb-1 h-4 w-4 text-heal-600" />
-                {x.t}
-              </div>
-            ))}
+            ] as ({ i: typeof Truck; t: string } | null)[])
+              .filter((x): x is { i: typeof Truck; t: string } => x !== null)
+              .map((x) => (
+                <div key={x.t} className="rounded-lg border p-3">
+                  <x.i className="mx-auto mb-1 h-4 w-4 text-heal-600" />
+                  {x.t}
+                </div>
+              ))}
           </div>
         </div>
       </div>
@@ -432,7 +487,9 @@ export default function ProductDetailPage({ params }: { params: { slug: string }
               <div className="rounded-xl border bg-white p-8 text-center">
                 <Star className="mx-auto h-8 w-8 text-muted-foreground opacity-60" />
                 <p className="mt-2 font-medium">No reviews yet</p>
-                <p className="text-sm text-muted-foreground">Be the first to review this product.</p>
+                <p className="text-sm text-muted-foreground">
+                  {reviewsEnabled ? "Be the first to review this product." : "Reviews are currently unavailable."}
+                </p>
               </div>
             ) : (
               reviewItems.map((r) => (

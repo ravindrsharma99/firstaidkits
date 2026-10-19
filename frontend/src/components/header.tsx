@@ -3,10 +3,13 @@
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useEffect, useState } from "react";
-import { Cross, Search, ShoppingBag, User, Menu, X } from "lucide-react";
+import { Cross, Search, ShoppingBag, User, Menu, X, AlertTriangle } from "lucide-react";
 import { useAuth } from "@/lib/auth";
 import { useQuery } from "@tanstack/react-query";
 import { api } from "@/lib/api";
+import { useShippingPolicy } from "@/lib/shipping-policy";
+import { useSiteConfig } from "@/lib/site-config";
+import { formatINR } from "@/lib/utils";
 import { Button } from "@/components/ui/button";
 
 const NAV = [
@@ -28,6 +31,16 @@ export function Header() {
   const { data: cart } = useQuery({ queryKey: ["cart"], queryFn: api.cart, enabled: mounted });
   const itemCount = cart?.items.reduce((n, i) => n + i.quantity, 0) || 0;
 
+  const { data: policy } = useShippingPolicy();
+  const { config } = useSiteConfig();
+
+  // Feature-flagged links: hide experiences the admin has switched off.
+  const navItems = NAV.filter((n) => {
+    if (n.href === "/kit-builder") return config.features.kit_builder_enabled;
+    if (n.href === "/corporate") return config.features.corporate_quotes_enabled;
+    return true;
+  });
+
   const onSearch = (e: React.FormEvent) => {
     e.preventDefault();
     router.push(`/products?search=${encodeURIComponent(q)}`);
@@ -36,8 +49,20 @@ export function Header() {
   return (
     <header className="sticky top-0 z-50 w-full border-b bg-white/95 backdrop-blur supports-[backdrop-filter]:bg-white/80">
       <div className="bg-brand-700 text-white text-center text-xs py-1.5 px-4 font-medium">
-        FREE Delivery on Orders Above ₹400 · Use code <span className="font-bold">WELCOME10</span>
+        {policy?.free_shipping_enabled
+          ? `FREE Delivery on Orders Above ${formatINR(policy.free_shipping_threshold)} · Use code `
+          : "Pan-India Delivery · Use code "}
+        <span className="font-bold">WELCOME10</span>
       </div>
+      {config.maintenance_mode && (
+        <div
+          role="status"
+          className="flex items-center justify-center gap-1.5 border-b border-amber-300 bg-amber-50 px-4 py-1.5 text-center text-xs font-medium text-amber-900"
+        >
+          <AlertTriangle className="h-3.5 w-3.5 shrink-0" />
+          We&apos;re doing quick maintenance — checkout will be back shortly.
+        </div>
+      )}
       <div className="container-px flex h-16 items-center gap-4">
         <button className="lg:hidden p-2" onClick={() => setOpen(!open)} aria-label="Menu">
           {open ? <X className="h-5 w-5" /> : <Menu className="h-5 w-5" />}
@@ -56,7 +81,7 @@ export function Header() {
           />
         </form>
         <nav className="hidden lg:flex items-center gap-5 text-sm font-medium ml-auto">
-          {NAV.map((n) => (
+          {navItems.map((n) => (
             <Link key={n.href} href={n.href} className="text-foreground/80 hover:text-brand-700 transition-colors">
               {n.label}
             </Link>
@@ -82,7 +107,7 @@ export function Header() {
       </div>
       {open && (
         <nav className="lg:hidden border-t px-4 py-3 flex flex-col gap-3">
-          {NAV.map((n) => (
+          {navItems.map((n) => (
             <Link key={n.href} href={n.href} className="py-1 text-sm font-medium" onClick={() => setOpen(false)}>{n.label}</Link>
           ))}
         </nav>

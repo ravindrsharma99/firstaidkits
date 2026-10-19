@@ -9,7 +9,7 @@ const inter = Inter({ subsets: ["latin"], variable: "--font-inter" });
 
 export const metadata: Metadata = {
   title: "FirstAid Pro — First-Aid Kits & Emergency Supplies India",
-  description: "Shop certified first-aid kits for home, office, travel, industrial & emergency preparedness. FREE delivery on orders above ₹400.",
+  description: "Shop certified first-aid kits for home, office, travel, industrial & emergency preparedness. FREE delivery on eligible orders.",
 };
 
 export default function RootLayout({ children }: { children: React.ReactNode }) {

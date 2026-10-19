@@ -6,6 +6,8 @@ import { useState } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { ArrowRight, Truck, ShieldCheck, Stethoscope, Building2, Package, MapPin, Star, PhoneCall, Newspaper } from "lucide-react";
 import { api } from "@/lib/api";
+import { formatINR } from "@/lib/utils";
+import { useShippingPolicy, freeDeliveryCopy } from "@/lib/shipping-policy";
 import { ProductCard } from "@/components/product-card";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent } from "@/components/ui/card";
@@ -40,6 +42,18 @@ export default function HomePage() {
   const { data: categories } = useQuery({ queryKey: ["categories"], queryFn: api.categories });
   const { data: featured } = useQuery({ queryKey: ["featured"], queryFn: api.featured });
   const { data: all } = useQuery({ queryKey: ["products", "home"], queryFn: () => api.products({ page_size: 8, sort: "newest" }) });
+  const { data: policy } = useShippingPolicy();
+  const freeDelivery = freeDeliveryCopy(policy);
+  const trustBar = [
+    policy?.free_shipping_enabled
+      ? { i: Truck, t: "Free Shipping", s: `Above ${formatINR(policy.free_shipping_threshold)}` }
+      : policy
+      ? { i: Truck, t: "Fast Delivery", s: "Charges at checkout" }
+      : null,
+    { i: ShieldCheck, t: "Certified Kits", s: "Quality assured" },
+    { i: Stethoscope, t: "Expert Curated", s: "Pro-approved" },
+    { i: PhoneCall, t: "Support", s: "7 days a week" },
+  ].filter(Boolean) as { i: any; t: string; s: string }[];
 
   return (
     <div>
@@ -54,7 +68,9 @@ export default function HomePage() {
               <Button asChild size="lg" className="bg-white text-brand-700 hover:bg-white/90"><Link href="/products">Shop All Kits <ArrowRight className="h-4 w-4" /></Link></Button>
               <Button asChild size="lg" variant="outline" className="bg-transparent text-white border-white/50 hover:bg-white/10"><Link href="/kit-builder">Build Your Own Kit</Link></Button>
             </div>
-            <div className="mt-8 flex items-center gap-2 text-sm text-white/90"><Truck className="h-5 w-5" /> FREE delivery on orders above ₹400</div>
+            {freeDelivery && (
+              <div className="mt-8 flex items-center gap-2 text-sm text-white/90"><Truck className="h-5 w-5" /> {freeDelivery}</div>
+            )}
           </div>
           <div className="relative hidden md:block aspect-[16/9] overflow-hidden rounded-2xl shadow-2xl border border-white/15">
             <Image
@@ -72,7 +88,7 @@ export default function HomePage() {
       {/* Trust bar */}
       <section className="border-b bg-white">
         <div className="container-px grid grid-cols-2 md:grid-cols-4 divide-x divide-border">
-          {[{ i: Truck, t: "Free Shipping", s: "Above ₹400" }, { i: ShieldCheck, t: "Certified Kits", s: "Quality assured" }, { i: Stethoscope, t: "Expert Curated", s: "Pro-approved" }, { i: PhoneCall, t: "Support", s: "7 days a week" }].map((x) => (
+          {trustBar.map((x) => (
             <div key={x.t} className="flex items-center gap-3 py-5 px-4 justify-center">
               <x.i className="h-6 w-6 text-heal-600" />
               <div><p className="text-sm font-semibold">{x.t}</p><p className="text-xs text-muted-foreground">{x.s}</p></div>

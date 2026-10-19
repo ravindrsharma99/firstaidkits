@@ -181,23 +181,25 @@ export default function CartPage() {
               <CardTitle>Order Summary</CardTitle>
             </CardHeader>
             <CardContent className="space-y-4">
-              {/* Free shipping progress */}
-              <div className={cn("rounded-lg border p-3", cart.free_shipping_eligible ? "border-heal-300 bg-heal-50" : "border-brand-200 bg-brand-50")}>
-                <div className="flex items-center gap-2 text-sm font-medium">
-                  <Truck className={cn("h-4 w-4", cart.free_shipping_eligible ? "text-heal-600" : "text-brand-600")} />
-                  {cart.free_shipping_eligible ? (
-                    <span className="text-heal-800">Your order qualifies for FREE delivery</span>
-                  ) : (
-                    <span className="text-brand-800">Add {formatINR(cart.amount_to_free_shipping ?? 0)} more to unlock FREE delivery</span>
-                  )}
+              {/* Free shipping progress — hidden when the server sends no free-shipping nudge */}
+              {(cart.free_shipping_eligible || cart.amount_to_free_shipping) && (
+                <div className={cn("rounded-lg border p-3", cart.free_shipping_eligible ? "border-heal-300 bg-heal-50" : "border-brand-200 bg-brand-50")}>
+                  <div className="flex items-center gap-2 text-sm font-medium">
+                    <Truck className={cn("h-4 w-4", cart.free_shipping_eligible ? "text-heal-600" : "text-brand-600")} />
+                    {cart.free_shipping_eligible ? (
+                      <span className="text-heal-800">Your order qualifies for FREE delivery</span>
+                    ) : (
+                      <span className="text-brand-800">Add {formatINR(cart.amount_to_free_shipping ?? 0)} more to unlock FREE delivery</span>
+                    )}
+                  </div>
+                  <div className="mt-2 h-2 overflow-hidden rounded-full bg-white">
+                    <div
+                      className={cn("h-full rounded-full transition-all", cart.free_shipping_eligible ? "bg-heal-500" : "bg-brand-600")}
+                      style={{ width: `${progress}%` }}
+                    />
+                  </div>
                 </div>
-                <div className="mt-2 h-2 overflow-hidden rounded-full bg-white">
-                  <div
-                    className={cn("h-full rounded-full transition-all", cart.free_shipping_eligible ? "bg-heal-500" : "bg-brand-600")}
-                    style={{ width: `${progress}%` }}
-                  />
-                </div>
-              </div>
+              )}
 
               <dl className="space-y-2 text-sm">
                 <div className="flex justify-between"><dt className="text-muted-foreground">Subtotal</dt><dd className="font-medium">{formatINR(cart.subtotal)}</dd></div>

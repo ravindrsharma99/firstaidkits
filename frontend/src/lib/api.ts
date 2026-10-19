@@ -6,17 +6,28 @@
 
 import type {
   Address,
+  AdminCourier,
   AdminDashboard,
+  AdminDeliveryZone,
+  AdminFeatureFlag,
   AdminLowStockItem,
+  AdminNotification,
+  AdminNotificationsPage,
   AdminOrdersPage,
+  AdminPaymentsConfig,
+  AdminPaymentsUpdate,
   Cart,
   Category,
+  DeliveryZoneInput,
+  DeliveryZoneUpdate,
   Order,
   Page,
   PendingPrescription,
   Product,
   ShippingConfig,
+  ShippingPolicy,
   ShippingQuote,
+  SiteConfig,
   User,
 } from "./types";
 
@@ -117,6 +128,10 @@ export const api = {
   applyCoupon: (code: string) => request<Cart>("/cart/coupon", { method: "POST", body: JSON.stringify({ code }) }),
 
   // shipping
+  /** Public runtime switches used to gate storefront features. */
+  siteConfig: () => request<SiteConfig>("/site/config"),
+  /** Public storefront policy — drives free-delivery marketing copy. */
+  shippingPolicy: () => request<ShippingPolicy>("/shipping/policy"),
   serviceability: (pincode: string, weight_grams = 500) => request<{ serviceable: boolean; delivery_options: any[]; message?: string }>("/shipping/serviceability", { method: "POST", body: JSON.stringify({ pincode, weight_grams }) }),
   shippingQuote: (pincode: string, delivery_method: string, lines: { product_id: string; quantity: number; unit_price: string; weight_grams?: number }[]) =>
     request<ShippingQuote>("/shipping/quotes", { method: "POST", body: JSON.stringify({ pincode, delivery_method, lines }) }),
@@ -167,11 +182,52 @@ export const api = {
 
   // admin — shipping config
   adminShippingConfig: () => request<ShippingConfig>("/admin/shipping/config"),
-  adminUpdateShippingConfig: (data: { free_shipping_threshold: string }) =>
-    request<{ free_shipping_threshold: string }>("/admin/shipping/config", {
+  /** PUT accepts a partial payload; the server returns the effective config. */
+  adminUpdateShippingConfig: (data: { free_shipping_enabled?: boolean; free_shipping_threshold?: string }) =>
+    request<Pick<ShippingConfig, "free_shipping_enabled" | "free_shipping_threshold" | "comparison_operator">>("/admin/shipping/config", {
       method: "PUT",
       body: JSON.stringify(data),
     }),
+
+  // admin — feature flags
+  adminFeatureFlags: () => request<AdminFeatureFlag[]>("/admin/feature-flags"),
+  adminUpdateFeatureFlag: (key: string, data: { enabled: boolean }) =>
+    request<{ key: string; enabled: boolean }>(`/admin/feature-flags/${key}`, {
+      method: "PUT",
+      body: JSON.stringify(data),
+    }),
+
+  // admin — payment gateways
+  adminPaymentsConfig: () => request<AdminPaymentsConfig>("/admin/payments/config"),
+  adminUpdatePaymentsConfig: (data: AdminPaymentsUpdate) =>
+    request<AdminPaymentsConfig>("/admin/payments/config", { method: "PUT", body: JSON.stringify(data) }),
+
+  // admin — courier providers
+  adminCouriers: () => request<AdminCourier[]>("/admin/couriers"),
+  adminUpdateCourier: (code: string, data: { enabled: boolean }) =>
+    request<{ code: string; enabled: boolean }>(`/admin/couriers/${code}`, {
+      method: "PUT",
+      body: JSON.stringify(data),
+    }),
+  adminUpdateCourierMode: (data: { mock_mode: boolean }) =>
+    request<{ mock_mode: boolean }>("/admin/couriers", { method: "PUT", body: JSON.stringify(data) }),
+
+  // admin — delivery zones
+  adminDeliveryZones: () => request<AdminDeliveryZone[]>("/admin/delivery/zones"),
+  adminCreateZone: (data: DeliveryZoneInput) =>
+    request<AdminDeliveryZone>("/admin/delivery/zones", { method: "POST", body: JSON.stringify(data) }),
+  adminUpdateZone: (id: string, data: DeliveryZoneUpdate) =>
+    request<AdminDeliveryZone>(`/admin/delivery/zones/${id}`, { method: "PUT", body: JSON.stringify(data) }),
+  adminDeleteZone: (id: string) => request<void>(`/admin/delivery/zones/${id}`, { method: "DELETE" }),
+
+  // admin — notifications audit
+  adminNotifications: (params: {
+    status?: string;
+    channel?: string;
+    template?: string;
+    page?: number;
+    page_size?: number;
+  } = {}) => request<AdminNotificationsPage>(`/admin/notifications${qs(params)}`),
 
   // prescriptions — reviewer queue (admin / staff / prescription_reviewer)
   pendingPrescriptions: () => request<PendingPrescription[]>("/prescriptions/pending"),

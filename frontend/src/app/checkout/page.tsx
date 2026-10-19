@@ -28,6 +28,7 @@ import { api, ApiError } from "@/lib/api";
 import type { Order, User } from "@/lib/types";
 import { formatINR, cn } from "@/lib/utils";
 import { useAuth } from "@/lib/auth";
+import { useSiteConfig } from "@/lib/site-config";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Badge } from "@/components/ui/badge";
@@ -182,6 +183,9 @@ export default function CheckoutPage() {
   const qc = useQueryClient();
   const { toast } = useToast();
   const { user, loading: authLoading } = useAuth();
+  const { config } = useSiteConfig();
+  const codEnabled = config.payments.cod_enabled;
+  const guestCheckoutEnabled = config.features.guest_checkout;
 
   const [step, setStep] = useState(0);
   const [address, setAddress] = useState<AddressValues | null>(null);
@@ -192,6 +196,16 @@ export default function CheckoutPage() {
   const [payError, setPayError] = useState<{ message: string; needsAuth: boolean } | null>(null);
   const [restoring, setRestoring] = useState(true);
   const restoreRan = useRef(false);
+
+  // If COD is switched off mid-session, fall back to an online payment method.
+  useEffect(() => {
+    if (!codEnabled && paymentMethod === "cod") setPaymentMethod("upi");
+  }, [codEnabled, paymentMethod]);
+
+  const paymentMethods = useMemo(
+    () => PAYMENT_METHODS.filter((m) => m.id !== "cod" || codEnabled),
+    [codEnabled]
+  );
 
   const { data: cart, isLoading: cartLoading, isError: cartError, refetch: refetchCart } = useQuery({
     queryKey: ["cart"],
@@ -302,6 +316,29 @@ export default function CheckoutPage() {
         <div className="grid gap-6 lg:grid-cols-[1fr_360px]">
           <div className="h-96 skeleton" />
           <div className="h-72 skeleton" />
+        </div>
+      </div>
+    );
+  }
+
+  // ---- Guest checkout disabled ----
+  if (!user && !guestCheckoutEnabled) {
+    return (
+      <div className="container-px py-16">
+        <div className="mx-auto max-w-md rounded-xl border bg-white p-10 text-center">
+          <ShieldCheck className="mx-auto h-12 w-12 text-brand-600" />
+          <h1 className="mt-4 text-2xl font-bold">Sign in to continue</h1>
+          <p className="mt-2 text-sm text-muted-foreground">
+            Guest checkout is currently unavailable. Please sign in to place your order — your cart is saved.
+          </p>
+          <div className="mt-6 flex flex-wrap justify-center gap-3">
+            <Button asChild>
+              <Link href="/login?next=/checkout">Sign in</Link>
+            </Button>
+            <Button asChild variant="outline">
+              <Link href="/register?next=/checkout">Create an account</Link>
+            </Button>
+          </div>
         </div>
       </div>
     );
@@ -562,7 +599,7 @@ export default function CheckoutPage() {
               </CardHeader>
               <CardContent className="space-y-5">
                 <div className="grid gap-3 sm:grid-cols-2">
-                  {PAYMENT_METHODS.map((m) => {
+                  {paymentMethods.map((m) => {
                     const selected = paymentMethod === m.id;
                     return (
                       <label

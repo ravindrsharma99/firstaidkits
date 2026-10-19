@@ -4,11 +4,12 @@ import { useState } from "react";
 import Link from "next/link";
 import { useForm } from "react-hook-form";
 import { z } from "zod";
-import { ArrowRight, Building2, CheckCircle2, FileText, Headphones, PackageCheck, Percent, Send } from "lucide-react";
+import { ArrowRight, Building2, CheckCircle2, Clock, FileText, Headphones, PackageCheck, Percent, Send } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Card, CardContent } from "@/components/ui/card";
 import { Badge } from "@/components/ui/badge";
+import { useSiteConfig } from "@/lib/site-config";
 import { useToast } from "@/components/toast";
 
 /* Minimal zod ↔ react-hook-form resolver (no @hookform/resolvers dependency). */
@@ -68,6 +69,8 @@ const PACKAGES = [
 
 export default function CorporatePage() {
   const { toast } = useToast();
+  const { config } = useSiteConfig();
+  const corporateEnabled = config.features.corporate_quotes_enabled;
   const [submitted, setSubmitted] = useState(false);
 
   const {
@@ -202,6 +205,7 @@ export default function CorporatePage() {
             </ul>
           </div>
 
+          {corporateEnabled ? (
           <Card>
             <CardContent className="p-6">
               {submitted ? (
@@ -263,6 +267,23 @@ export default function CorporatePage() {
               )}
             </CardContent>
           </Card>
+          ) : (
+            <Card>
+              <CardContent className="p-8 text-center">
+                <div className="mx-auto grid h-14 w-14 place-items-center rounded-full bg-amber-50 text-amber-600">
+                  <Clock className="h-7 w-7" />
+                </div>
+                <h3 className="mt-4 text-xl font-bold">Corporate requests are temporarily paused</h3>
+                <p className="mt-2 text-sm text-muted-foreground">
+                  We&apos;re not accepting bulk quote requests right now. Please check back soon, or browse our
+                  ready-made kits in the meantime.
+                </p>
+                <Button asChild variant="outline" className="mt-5">
+                  <Link href="/products">Browse kits</Link>
+                </Button>
+              </CardContent>
+            </Card>
+          )}
         </div>
       </section>
     </div>

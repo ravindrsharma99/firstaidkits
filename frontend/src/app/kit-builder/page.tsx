@@ -8,6 +8,7 @@ import { AlertTriangle, ArrowRight, Backpack, Briefcase, CheckCircle2, Package, 
 import { api } from "@/lib/api";
 import type { Product } from "@/lib/types";
 import { formatINR, cn } from "@/lib/utils";
+import { useSiteConfig } from "@/lib/site-config";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Badge } from "@/components/ui/badge";
@@ -26,6 +27,8 @@ export default function KitBuilderPage() {
   const router = useRouter();
   const qc = useQueryClient();
   const { toast } = useToast();
+  const { config } = useSiteConfig();
+  const kitBuilderEnabled = config.features.kit_builder_enabled;
 
   const [step, setStep] = useState(0);
   const [containerId, setContainerId] = useState<string | null>(null);
@@ -35,6 +38,7 @@ export default function KitBuilderPage() {
   const { data, isLoading, isError, refetch } = useQuery({
     queryKey: ["products", "kit-builder"],
     queryFn: () => api.products({ in_stock_only: true, page_size: 50 }),
+    enabled: kitBuilderEnabled,
   });
 
   const available = useMemo(() => (data?.items ?? []).filter((p) => p.is_custom_kit_component), [data]);
@@ -77,6 +81,24 @@ export default function KitBuilderPage() {
     },
     onError: (e: Error) => toast(e.message, "error"),
   });
+
+  // Flag switched off — show a friendly pause card instead of the builder.
+  if (!kitBuilderEnabled) {
+    return (
+      <div className="container-px py-16">
+        <div className="mx-auto max-w-lg rounded-xl border bg-white p-10 text-center">
+          <PackageOpen className="mx-auto h-12 w-12 text-muted-foreground opacity-60" />
+          <h1 className="mt-4 text-2xl font-bold">Custom kits are temporarily unavailable</h1>
+          <p className="mt-2 text-sm text-muted-foreground">
+            The kit builder is paused right now. You can still shop our ready-made emergency kits.
+          </p>
+          <Button asChild className="mt-6">
+            <Link href="/products">Browse kits</Link>
+          </Button>
+        </div>
+      </div>
+    );
+  }
 
   return (
     <div className="container-px py-10">

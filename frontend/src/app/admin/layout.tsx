@@ -3,7 +3,7 @@
 import { useEffect, useState } from "react";
 import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
-import { Boxes, ClipboardList, FileCheck2, LayoutDashboard, Loader2, LogOut, ShieldCheck, Store, Truck } from "lucide-react";
+import { Bell, Boxes, ClipboardList, CreditCard, FileCheck2, LayoutDashboard, Loader2, LogOut, Percent, Settings2, ShieldCheck, Store, Truck } from "lucide-react";
 import { useAuth } from "@/lib/auth";
 import { useToast } from "@/components/toast";
 import { Badge } from "@/components/ui/badge";
@@ -15,7 +15,11 @@ const NAV = [
   { href: "/admin/orders", label: "Orders", icon: ClipboardList, exact: false },
   { href: "/admin/products", label: "Inventory", icon: Boxes, exact: false },
   { href: "/admin/prescriptions", label: "Prescriptions", icon: FileCheck2, exact: false },
-  { href: "/admin/shipping", label: "Shipping", icon: Truck, exact: false },
+  { href: "/admin/shipping", label: "Free delivery", icon: Percent, exact: false },
+  { href: "/admin/delivery", label: "Delivery", icon: Truck, exact: false },
+  { href: "/admin/payments", label: "Payments", icon: CreditCard, exact: false },
+  { href: "/admin/settings", label: "Feature flags", icon: Settings2, exact: false },
+  { href: "/admin/notifications", label: "Notifications", icon: Bell, exact: false },
 ];
 
 const LOGIN_NEXT = `/login?next=${encodeURIComponent("/admin")}`;
