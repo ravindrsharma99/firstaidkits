@@ -105,6 +105,24 @@ async def update_order_status(order_id: str, payload: dict, db: AsyncSession = D
     return {"id": order.id, "status": order.status}
 
 
+@router.get("/warehouses")
+async def list_warehouses(db: AsyncSession = Depends(get_db), admin: User = Depends(require_admin)):
+    """Warehouses available for opening stock / inventory adjustments."""
+    rows = (await db.execute(select(Warehouse).order_by(Warehouse.name))).scalars().all()
+    return [
+        {
+            "id": w.id,
+            "name": w.name,
+            "code": w.code,
+            "address_line": w.address_line,
+            "city": w.city,
+            "state": w.state,
+            "pincode": w.pincode,
+        }
+        for w in rows
+    ]
+
+
 @router.get("/products/low-stock")
 async def low_stock(db: AsyncSession = Depends(get_db), admin: User = Depends(require_admin)):
     rows = (await db.execute(select(Inventory).where(Inventory.quantity_on_hand - Inventory.quantity_reserved <= Inventory.reorder_level))).scalars().all()

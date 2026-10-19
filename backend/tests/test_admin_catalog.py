@@ -481,3 +481,17 @@ class TestAdminCorporateQuoteStatus:
         options = await client.get("/api/v1/admin/corporate/quote-statuses", headers=headers)
         assert options.status_code == 200
         assert "quoted" in options.json()
+
+
+class TestAdminWarehouses:
+    async def test_list_warehouses(self, client: AsyncClient):
+        headers = await _admin_headers()
+        resp = await client.get("/api/v1/admin/warehouses", headers=headers)
+        assert resp.status_code == 200, resp.text
+        rows = resp.json()
+        assert isinstance(rows, list)
+        if rows:
+            assert {"id", "name", "code", "city", "pincode"} <= set(rows[0])
+
+    async def test_requires_admin(self, client: AsyncClient):
+        assert (await client.get("/api/v1/admin/warehouses")).status_code == 401
