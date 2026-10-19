@@ -1,23 +1,27 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useEffect } from "react";
 import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
-import { Bell, Boxes, ClipboardList, CreditCard, FileCheck2, LayoutDashboard, Loader2, LogOut, Percent, Settings2, ShieldCheck, Store, Truck } from "lucide-react";
+import { Bell, Boxes, ClipboardList, CreditCard, FileCheck2, FolderTree, Images, LayoutDashboard, Loader2, Percent, Settings2, Star, TicketPercent, Truck, Users } from "lucide-react";
 import { useAuth } from "@/lib/auth";
 import { useToast } from "@/components/toast";
-import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { cn } from "@/lib/utils";
 
 const NAV = [
   { href: "/admin", label: "Dashboard", icon: LayoutDashboard, exact: true },
   { href: "/admin/orders", label: "Orders", icon: ClipboardList, exact: false },
-  { href: "/admin/products", label: "Inventory", icon: Boxes, exact: false },
+  { href: "/admin/products", label: "Products", icon: Boxes, exact: false },
+  { href: "/admin/categories", label: "Categories", icon: FolderTree, exact: false },
+  { href: "/admin/coupons", label: "Coupons", icon: TicketPercent, exact: false },
+  { href: "/admin/banners", label: "Banners", icon: Images, exact: false },
+  { href: "/admin/reviews", label: "Reviews", icon: Star, exact: false },
   { href: "/admin/prescriptions", label: "Prescriptions", icon: FileCheck2, exact: false },
-  { href: "/admin/shipping", label: "Free delivery", icon: Percent, exact: false },
+  { href: "/admin/shipping", label: "Shipping", icon: Percent, exact: false },
   { href: "/admin/delivery", label: "Delivery", icon: Truck, exact: false },
   { href: "/admin/payments", label: "Payments", icon: CreditCard, exact: false },
+  { href: "/admin/users", label: "Users", icon: Users, exact: false },
   { href: "/admin/settings", label: "Feature flags", icon: Settings2, exact: false },
   { href: "/admin/notifications", label: "Notifications", icon: Bell, exact: false },
 ];
@@ -25,11 +29,10 @@ const NAV = [
 const LOGIN_NEXT = `/login?next=${encodeURIComponent("/admin")}`;
 
 export default function AdminLayout({ children }: { children: React.ReactNode }) {
-  const { user, loading, logout } = useAuth();
+  const { user, loading } = useAuth();
   const router = useRouter();
   const pathname = usePathname();
   const { toast } = useToast();
-  const [loggingOut, setLoggingOut] = useState(false);
 
   const isAdmin = user?.role === "admin";
   const unauthorized = !loading && !isAdmin;
@@ -47,16 +50,6 @@ export default function AdminLayout({ children }: { children: React.ReactNode })
       router.replace("/");
     }
   }, [loading, user, router, toast]);
-
-  const handleLogout = async () => {
-    setLoggingOut(true);
-    try {
-      await logout();
-    } catch {
-      // token is cleared by api.logout regardless
-    }
-    router.replace("/login");
-  };
 
   // Auth still resolving — render a neutral shell (never the admin content).
   if (loading) {
@@ -97,34 +90,6 @@ export default function AdminLayout({ children }: { children: React.ReactNode })
 
   return (
     <div data-admin-shell className="container-px py-6">
-      {/* Top bar */}
-      <div className="mb-5 flex flex-wrap items-center justify-between gap-3 rounded-xl border bg-white p-3 sm:p-4">
-        <div className="flex items-center gap-3">
-          <div className="grid h-9 w-9 shrink-0 place-items-center rounded-lg bg-brand-600 text-white">
-            <ShieldCheck className="h-5 w-5" />
-          </div>
-          <div className="min-w-0">
-            <p className="flex items-center gap-2 font-semibold leading-tight">
-              FirstAid Pro Admin
-              <Badge variant="info" className="capitalize">
-                {user?.role}
-              </Badge>
-            </p>
-            <p className="truncate text-xs text-muted-foreground">{user?.full_name || user?.email}</p>
-          </div>
-        </div>
-        <div className="flex items-center gap-2">
-          <Button asChild variant="outline" size="sm">
-            <Link href="/">
-              <Store className="h-4 w-4" /> Back to store
-            </Link>
-          </Button>
-          <Button variant="ghost" size="sm" onClick={handleLogout} disabled={loggingOut}>
-            <LogOut className="h-4 w-4" /> {loggingOut ? "Signing out…" : "Log out"}
-          </Button>
-        </div>
-      </div>
-
       <div className="flex flex-col gap-6 lg:flex-row">
         {/* Sidebar (horizontal scroll on small screens) */}
         <nav

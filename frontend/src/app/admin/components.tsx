@@ -2,12 +2,21 @@
 
 // Small shared building blocks for the admin section. Not a route.
 
-import { AlertCircle, PackageOpen } from "lucide-react";
+import { AlertCircle, Loader2, PackageOpen } from "lucide-react";
 import { Badge, badgeVariants } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { cn } from "@/lib/utils";
 
 type BadgeVariant = NonNullable<React.ComponentProps<typeof Badge>["variant"]>;
+
+/** Shared form-control class names (there is no Select/Textarea in ui/). */
+export const selectClass =
+  "h-10 w-full rounded-md border border-input bg-background px-3 py-2 text-sm ring-offset-background focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 disabled:opacity-60";
+export const textareaClass =
+  "min-h-[90px] w-full rounded-md border border-input bg-background px-3 py-2 text-sm ring-offset-background placeholder:text-muted-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 disabled:opacity-60";
+export const labelClass = "mb-1 block text-xs font-medium";
+export const inlineErrorClass =
+  "rounded-md border border-alert-500/40 bg-alert-500/5 px-3 py-2 text-xs text-alert-600";
 
 /** Maps known backend statuses to badge variants (unknown → outline). */
 const STATUS_VARIANT: Record<string, BadgeVariant> = {
@@ -119,6 +128,82 @@ export function TableSkeleton({ rows = 6 }: { rows?: number }) {
           <div className="h-6 w-24 skeleton" />
         </div>
       ))}
+    </div>
+  );
+}
+
+/** Accessible on/off switch (role="switch" + aria-checked). */
+export function Toggle({
+  checked,
+  onCheckedChange,
+  label,
+  disabled,
+  busy,
+  className,
+}: {
+  checked: boolean;
+  onCheckedChange: () => void;
+  label: string;
+  disabled?: boolean;
+  busy?: boolean;
+  className?: string;
+}) {
+  const isDisabled = Boolean(disabled || busy);
+  return (
+    <span className={cn("inline-flex items-center gap-2", className)}>
+      {busy && <Loader2 className="h-4 w-4 animate-spin text-brand-600" />}
+      <button
+        type="button"
+        role="switch"
+        aria-checked={checked}
+        aria-label={label}
+        aria-busy={busy}
+        disabled={isDisabled}
+        onClick={onCheckedChange}
+        className={cn(
+          "relative inline-flex h-6 w-11 shrink-0 items-center rounded-full transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 disabled:cursor-not-allowed disabled:opacity-60",
+          checked ? "bg-brand-600" : "bg-border"
+        )}
+      >
+        <span
+          className={cn(
+            "inline-block h-5 w-5 rounded-full bg-white shadow-sm transition-transform",
+            checked ? "translate-x-5" : "translate-x-0.5"
+          )}
+        />
+      </button>
+    </span>
+  );
+}
+
+/** Compact pager for the paginated admin list endpoints. */
+export function Pagination({
+  page,
+  pages,
+  total,
+  onPageChange,
+  className,
+}: {
+  page: number;
+  pages: number;
+  total: number;
+  onPageChange: (page: number) => void;
+  className?: string;
+}) {
+  if (!pages || pages <= 1) return null;
+  return (
+    <div className={cn("mt-4 flex flex-wrap items-center justify-between gap-3 text-sm", className)}>
+      <p className="text-muted-foreground">
+        {total} result{total === 1 ? "" : "s"} · page {page} of {pages}
+      </p>
+      <div className="flex gap-2">
+        <Button variant="outline" size="sm" onClick={() => onPageChange(page - 1)} disabled={page <= 1}>
+          Previous
+        </Button>
+        <Button variant="outline" size="sm" onClick={() => onPageChange(page + 1)} disabled={page >= pages}>
+          Next
+        </Button>
+      </div>
     </div>
   );
 }

@@ -348,3 +348,317 @@ export interface PendingPrescription {
   created_at: string;
   document_url: string;
 }
+
+// ---------------------------------------------------------------------------
+// Admin catalogue management (GET/POST/PUT/DELETE /admin/products & categories)
+// ---------------------------------------------------------------------------
+
+/** Status filter accepted by GET /admin/products. */
+export type AdminProductStatus = "active" | "inactive" | "prescription" | "kit_component" | "out_of_stock";
+
+/** Compact product row returned by GET /admin/products. */
+export interface AdminProductRow {
+  id: string;
+  name: string;
+  slug: string;
+  sku: string;
+  brand: string | null;
+  category_id: string | null;
+  category_name: string | null;
+  price: string;
+  mrp: string;
+  gst_rate: string;
+  weight_grams: number | null;
+  is_active: boolean;
+  requires_prescription: boolean;
+  is_custom_kit_component: boolean;
+  rating_avg: string;
+  rating_count: number;
+  stock: number;
+  content_items: number;
+  updated_at: string | null;
+}
+
+export interface AdminProductImage {
+  id: string;
+  url: string;
+  alt_text: string | null;
+  sort_order: number;
+}
+
+export interface AdminProductInventory {
+  warehouse_id: string;
+  warehouse_name: string;
+  quantity_on_hand: number;
+  quantity_reserved: number;
+  reorder_level: number;
+  available: number;
+}
+
+/** Full product returned by GET /admin/products/{id} and every write. */
+export interface AdminProductDetail extends AdminProductRow {
+  description: string | null;
+  contents: ProductContent[] | null;
+  length_cm: number | null;
+  width_cm: number | null;
+  height_cm: number | null;
+  images: AdminProductImage[];
+  inventory: AdminProductInventory[];
+}
+
+/** An image may be sent as a bare URL string or an object with alt text. */
+export type AdminProductImageInput = string | { url: string; alt_text?: string | null };
+
+/** Body accepted by POST /admin/products (create) and PUT /admin/products/{id}. */
+export interface AdminProductInput {
+  name?: string;
+  category_id?: string | null;
+  slug?: string;
+  sku?: string;
+  description?: string | null;
+  brand?: string | null;
+  price?: string;
+  mrp?: string;
+  gst_rate?: string;
+  weight_grams?: number;
+  length_cm?: number;
+  width_cm?: number;
+  height_cm?: number;
+  requires_prescription?: boolean;
+  is_custom_kit_component?: boolean;
+  is_active?: boolean;
+  /** Create only — sets opening stock in the chosen warehouse. */
+  initial_stock?: number;
+  warehouse_id?: string;
+  reorder_level?: number;
+  images?: AdminProductImageInput[];
+  contents?: ProductContent[] | null;
+}
+
+export interface AdminProductArchiveResult {
+  id: string;
+  is_active: boolean;
+  order_lines: number;
+  archived: boolean;
+}
+
+export interface AdminCategory {
+  id: string;
+  name: string;
+  slug: string;
+  description: string | null;
+  parent_id: string | null;
+  image_url: string | null;
+  is_active: boolean;
+  sort_order: number;
+  product_count: number;
+}
+
+export interface AdminCategoryInput {
+  name?: string;
+  slug?: string;
+  description?: string | null;
+  parent_id?: string | null;
+  image_url?: string | null;
+  is_active?: boolean;
+  sort_order?: number;
+}
+
+export interface AdminWarehouse {
+  id: string;
+  name: string;
+  code: string;
+  address_line: string | null;
+  city: string | null;
+  state: string | null;
+  pincode: string | null;
+}
+
+// ---------------------------------------------------------------------------
+// Admin coupons / banners (GET /admin/coupons, /admin/banners)
+// ---------------------------------------------------------------------------
+
+export type CouponDiscountType = "percentage" | "flat";
+
+export interface AdminCoupon {
+  id: string;
+  code: string;
+  description: string | null;
+  discount_type: CouponDiscountType;
+  discount_value: string;
+  max_discount_amount: string | null;
+  min_order_amount: string;
+  usage_limit: number | null;
+  used_count: number;
+  per_user_limit: number | null;
+  valid_from: string | null;
+  valid_until: string | null;
+  is_active: boolean;
+  expired: boolean;
+  exhausted: boolean;
+  usable: boolean;
+  created_at: string | null;
+}
+
+export interface AdminCouponsPage {
+  items: AdminCoupon[];
+  total: number;
+  page: number;
+  page_size: number;
+}
+
+export interface AdminCouponInput {
+  code?: string;
+  description?: string | null;
+  discount_type?: CouponDiscountType;
+  discount_value?: string;
+  max_discount_amount?: string | null;
+  min_order_amount?: string;
+  usage_limit?: number | null;
+  per_user_limit?: number | null;
+  valid_from?: string | null;
+  valid_until?: string | null;
+  is_active?: boolean;
+}
+
+/** DELETE /admin/coupons/{id} — `deleted:false` means it was deactivated instead. */
+export interface AdminCouponDeleteResult {
+  id: string;
+  deleted: boolean;
+  is_active?: boolean;
+  reason?: string;
+}
+
+export type BannerPlacement = "home_hero" | "home_strip" | "category" | "checkout" | "pdp";
+
+export interface AdminBanner {
+  id: string;
+  title: string;
+  subtitle: string | null;
+  image_url: string;
+  link_url: string | null;
+  placement: BannerPlacement;
+  sort_order: number;
+  is_active: boolean;
+  updated_at: string | null;
+}
+
+export interface AdminBannerInput {
+  title?: string;
+  subtitle?: string | null;
+  image_url?: string;
+  link_url?: string | null;
+  placement?: BannerPlacement;
+  sort_order?: number;
+  is_active?: boolean;
+}
+
+// ---------------------------------------------------------------------------
+// Admin users (GET/PUT /admin/users)
+// ---------------------------------------------------------------------------
+
+export interface AdminUserRow {
+  id: string;
+  email: string;
+  phone: string | null;
+  full_name: string;
+  role: string;
+  is_active: boolean;
+  is_verified: boolean;
+  marketing_consent: boolean;
+  created_at: string | null;
+  last_login_at: string | null;
+  orders_count: number;
+  total_spent: string;
+}
+
+export interface AdminUsersPage {
+  items: AdminUserRow[];
+  total: number;
+  page: number;
+  page_size: number;
+  pages: number;
+  roles: string[];
+}
+
+export interface AdminUserOrder {
+  id: string;
+  order_number: string;
+  status: string;
+  total: string;
+  created_at: string | null;
+}
+
+export interface AdminUserDetail extends AdminUserRow {
+  addresses: Address[];
+  recent_orders: AdminUserOrder[];
+}
+
+export interface AdminUserUpdate {
+  role?: string;
+  is_active?: boolean;
+  is_verified?: boolean;
+}
+
+// ---------------------------------------------------------------------------
+// Admin review moderation (GET/PUT/DELETE /admin/reviews)
+// ---------------------------------------------------------------------------
+
+export interface AdminReview {
+  id: string;
+  product_id: string;
+  product_name: string | null;
+  user_id: string;
+  user_email: string | null;
+  rating: number;
+  title: string | null;
+  body: string | null;
+  is_approved: boolean;
+  is_verified_purchase: boolean;
+  created_at: string | null;
+}
+
+export interface AdminReviewsPage {
+  items: AdminReview[];
+  total: number;
+  pending_count: number;
+  page: number;
+  page_size: number;
+  pages: number;
+}
+
+/** Response of PUT /admin/reviews/{id} — includes the recomputed product rating. */
+export interface AdminReviewModeration extends AdminReview {
+  product_rating_avg: string | null;
+  product_rating_count: number | null;
+}
+
+// ---------------------------------------------------------------------------
+// Admin corporate quotes (GET /admin/corporate/quotes)
+// ---------------------------------------------------------------------------
+
+export interface AdminCorporateQuote {
+  id: string;
+  user_id?: string | null;
+  /** List endpoint returns `company_name`; the PUT response returns `company`. */
+  company_name?: string;
+  company?: string;
+  contact_name: string;
+  email: string;
+  phone: string;
+  quantity: number;
+  requirements: string;
+  gstin: string | null;
+  estimated_budget: string | null;
+  quoted_amount?: string | null;
+  admin_note?: string | null;
+  status: string;
+  created_at: string;
+}
+
+export interface AdminCorporateQuotesPage {
+  items: AdminCorporateQuote[];
+  total: number;
+  page: number;
+  page_size: number;
+}

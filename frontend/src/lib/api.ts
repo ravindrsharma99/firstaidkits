@@ -6,6 +6,16 @@
 
 import type {
   Address,
+  AdminBanner,
+  AdminBannerInput,
+  AdminCategory,
+  AdminCategoryInput,
+  AdminCorporateQuote,
+  AdminCorporateQuotesPage,
+  AdminCoupon,
+  AdminCouponDeleteResult,
+  AdminCouponInput,
+  AdminCouponsPage,
   AdminCourier,
   AdminDashboard,
   AdminDeliveryZone,
@@ -16,6 +26,18 @@ import type {
   AdminOrdersPage,
   AdminPaymentsConfig,
   AdminPaymentsUpdate,
+  AdminProductArchiveResult,
+  AdminProductDetail,
+  AdminProductInput,
+  AdminProductRow,
+  AdminProductStatus,
+  AdminReviewModeration,
+  AdminReviewsPage,
+  AdminUserDetail,
+  AdminUserRow,
+  AdminUsersPage,
+  AdminUserUpdate,
+  AdminWarehouse,
   Cart,
   Category,
   DeliveryZoneInput,
@@ -91,6 +113,17 @@ function qs(params: Record<string, string | number | boolean | undefined>): stri
   const q = new URLSearchParams();
   Object.entries(params).forEach(([k, v]) => {
     if (v !== undefined && v !== "" && v !== false) q.set(k, String(v));
+  });
+  const s = q.toString();
+  return s ? `?${s}` : "";
+}
+
+/** Like {@link qs} but keeps `false` — needed for boolean filters such as
+ *  `is_approved=false` (review queue) and `is_active=false` (user list). */
+function qsKeep(params: Record<string, string | number | boolean | undefined>): string {
+  const q = new URLSearchParams();
+  Object.entries(params).forEach(([k, v]) => {
+    if (v !== undefined && v !== "") q.set(k, String(v));
   });
   const s = q.toString();
   return s ? `?${s}` : "";
@@ -228,6 +261,80 @@ export const api = {
     page?: number;
     page_size?: number;
   } = {}) => request<AdminNotificationsPage>(`/admin/notifications${qs(params)}`),
+
+  // admin — warehouses (opening stock / adjustments)
+  adminWarehouses: () => request<AdminWarehouse[]>("/admin/warehouses"),
+
+  // admin — catalogue: products
+  adminProducts: (params: {
+    q?: string;
+    category_id?: string;
+    status?: AdminProductStatus;
+    page?: number;
+    page_size?: number;
+  } = {}) => request<Page<AdminProductRow>>(`/admin/products${qs(params)}`),
+  adminProduct: (id: string) => request<AdminProductDetail>(`/admin/products/${id}`),
+  adminCreateProduct: (data: AdminProductInput) =>
+    request<AdminProductDetail>("/admin/products", { method: "POST", body: JSON.stringify(data) }),
+  adminUpdateProduct: (id: string, data: AdminProductInput) =>
+    request<AdminProductDetail>(`/admin/products/${id}`, { method: "PUT", body: JSON.stringify(data) }),
+  /** Soft-delete: the backend archives the product and never removes order lines. */
+  adminArchiveProduct: (id: string) =>
+    request<AdminProductArchiveResult>(`/admin/products/${id}`, { method: "DELETE" }),
+
+  // admin — catalogue: categories
+  adminCategories: () => request<AdminCategory[]>("/admin/categories"),
+  adminCreateCategory: (data: AdminCategoryInput) =>
+    request<AdminCategory>("/admin/categories", { method: "POST", body: JSON.stringify(data) }),
+  adminUpdateCategory: (id: string, data: AdminCategoryInput) =>
+    request<AdminCategory>(`/admin/categories/${id}`, { method: "PUT", body: JSON.stringify(data) }),
+  adminDeleteCategory: (id: string) =>
+    request<{ id: string; deleted: boolean }>(`/admin/categories/${id}`, { method: "DELETE" }),
+
+  // admin — coupons
+  adminCoupons: (params: { q?: string; usable_only?: boolean; page?: number; page_size?: number } = {}) =>
+    request<AdminCouponsPage>(`/admin/coupons${qsKeep(params)}`),
+  adminCreateCoupon: (data: AdminCouponInput) =>
+    request<AdminCoupon>("/admin/coupons", { method: "POST", body: JSON.stringify(data) }),
+  adminUpdateCoupon: (id: string, data: AdminCouponInput) =>
+    request<AdminCoupon>(`/admin/coupons/${id}`, { method: "PUT", body: JSON.stringify(data) }),
+  adminDeleteCoupon: (id: string) =>
+    request<AdminCouponDeleteResult>(`/admin/coupons/${id}`, { method: "DELETE" }),
+
+  // admin — banners
+  adminBanners: (params: { placement?: string } = {}) =>
+    request<AdminBanner[]>(`/admin/banners${qs(params)}`),
+  adminCreateBanner: (data: AdminBannerInput) =>
+    request<AdminBanner>("/admin/banners", { method: "POST", body: JSON.stringify(data) }),
+  adminUpdateBanner: (id: string, data: AdminBannerInput) =>
+    request<AdminBanner>(`/admin/banners/${id}`, { method: "PUT", body: JSON.stringify(data) }),
+  adminDeleteBanner: (id: string) => request<void>(`/admin/banners/${id}`, { method: "DELETE" }),
+
+  // admin — users
+  adminUsers: (params: { q?: string; role?: string; is_active?: boolean; page?: number; page_size?: number } = {}) =>
+    request<AdminUsersPage>(`/admin/users${qsKeep(params)}`),
+  adminUser: (id: string) => request<AdminUserDetail>(`/admin/users/${id}`),
+  adminUpdateUser: (id: string, data: AdminUserUpdate) =>
+    request<AdminUserRow>(`/admin/users/${id}`, { method: "PUT", body: JSON.stringify(data) }),
+
+  // admin — review moderation
+  adminReviews: (params: {
+    is_approved?: boolean;
+    product_id?: string;
+    rating?: number;
+    page?: number;
+    page_size?: number;
+  } = {}) => request<AdminReviewsPage>(`/admin/reviews${qsKeep(params)}`),
+  adminModerateReview: (id: string, data: { is_approved: boolean }) =>
+    request<AdminReviewModeration>(`/admin/reviews/${id}`, { method: "PUT", body: JSON.stringify(data) }),
+  adminDeleteReview: (id: string) => request<void>(`/admin/reviews/${id}`, { method: "DELETE" }),
+
+  // admin — corporate quotes
+  adminCorporateQuotes: (params: { status?: string; page?: number; page_size?: number } = {}) =>
+    request<AdminCorporateQuotesPage>(`/admin/corporate/quotes${qs(params)}`),
+  adminUpdateCorporateQuote: (id: string, data: { status: string }) =>
+    request<AdminCorporateQuote>(`/admin/corporate/quotes/${id}`, { method: "PUT", body: JSON.stringify(data) }),
+  adminQuoteStatuses: () => request<string[]>("/admin/corporate/quote-statuses"),
 
   // prescriptions — reviewer queue (admin / staff / prescription_reviewer)
   pendingPrescriptions: () => request<PendingPrescription[]>("/prescriptions/pending"),
