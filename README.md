@@ -108,6 +108,7 @@ provisioned.
 | `/admin/orders/{id}` (actions) | **Book shipments** (per courier, AWB + label), schedule pickup, refresh tracking, cancel shipment, cancel order with restock, **issue refunds**, open the **GST tax invoice** |
 | `/admin/invoice-settings` | Seller legal name, address, GSTIN/PAN, place of supply, invoice number prefix and terms |
 | `/admin/reports/*` | Sales (daily series, AOV, payment mix, top products/coupons, refunds) and GST summary (per rate, CGST/SGST vs IGST) |
+| `/admin/returns` | Returns/RMA queue: raise per order line, approve (optionally book a return pickup), reject, receive with restock, refund |
 
 Catalogue writes are validated server-side and audit-logged: duplicate slugs/SKUs are
 rejected, a kit manifest must add up to the item count advertised in the product name
@@ -129,6 +130,20 @@ Public consumers read `GET /api/v1/site/config`; admins read/write
 `/api/v1/admin/feature-flags`, `/api/v1/admin/payments/config`,
 `/api/v1/admin/couriers`, `/api/v1/admin/delivery/zones`,
 `/api/v1/admin/invoice-settings`. Every change is written to the admin audit log.
+
+### Returns (RMA)
+
+- Returns are raised per **order line** with a quantity, so partial returns are
+  first-class. Each request gets a sequential `RET/2026-27/00001` number.
+- `requested → approved → received → refunded` (or `rejected`). Approving can
+  book a return shipment through an enabled courier (`pickup_scheduled`);
+  rejecting restores the order's previous delivery status.
+- Receiving puts the units back into stock with a `return` ledger movement
+  (unless `restock: false`), and the order becomes `returned` once every unit is back.
+- Refunds reuse the order refund service: gateway (mock by default) or manual
+  for COD/bank transfer. Over-refunding is rejected.
+- Stock is never silently double-counted: quantities already tied up in open
+  returns are excluded from the returnable balance.
 
 ### Fulfilment, refunds and GST invoices
 
@@ -177,6 +192,7 @@ Public consumers read `GET /api/v1/site/config`; admins read/write
   cancellation with inventory restock
 - Refunds: partial/full gateway refunds plus manual COD settlements, reconciled
   against captured payments
+- Returns/RMA: per-line requests, return pickups, restock on receipt, refunds
 - GST tax invoices: per-line tax breakup, sequential per-FY numbering, printable
 
 ## ✅ Tests

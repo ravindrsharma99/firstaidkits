@@ -76,6 +76,104 @@ async def track_order(order_id: str, db: AsyncSession = Depends(get_db), user: U
     )
 
 
+@router.get("/{order_id}/returnable")
+async def my_returnable_items(order_id: str, db: AsyncSession = Depends(get_db), user: User = Depends(get_current_user)):
+    """Which lines of this order the customer can still send back."""
+    await _authorize_order(db, order_id, user)
+    from app.modules.returns.service import ReturnService
+
+    return await ReturnService(db).returnable(order_id)
+
+
+@router.get("/{order_id}/returns")
+async def my_returns(order_id: str, db: AsyncSession = Depends(get_db), user: User = Depends(get_current_user)):
+    await _authorize_order(db, order_id, user)
+    from app.modules.returns.service import ReturnService
+
+    service = ReturnService(db)
+    order = await service.load_order(order_id)
+    from sqlalchemy import select as _select
+
+    from app.models.returns import ReturnRequest
+
+    rows = (
+        await db.execute(
+            _select(ReturnRequest)
+            .where(ReturnRequest.order_id == order.id)
+            .order_by(ReturnRequest.created_at.desc())
+        )
+    ).scalars().all()
+    return {"items": [await service.payload(row) for row in rows]}
+
+
+@router.post("/{order_id}/returns", status_code=201)
+async def request_return(
+    order_id: str,
+    payload: dict | None = None,
+    db: AsyncSession = Depends(get_db),
+    user: User = Depends(get_current_user),
+):
+    """Customer-initiated return request. Ends up in the admin returns queue."""
+    from fastapi import HTTPException
+
+    from app.modules.admin.common import audit
+    from app.modules.returns.service import ReturnService
+
+    order = await _authorize_order(db, order_id, user)
+    payload = payload or {}
+    item_id = str(payload.get("order_item_id") or "").strip()
+    if not item_id:
+        raise HTTPException(status_code=422, detail="order_item_id is required.")
+    reason = str(payload.get("reason") or "").strip()
+    if len(reason) < 3:
+        raise HTTPException(status_code=422, detail="Please explain the reason for the return.")
+    try:
+        quantity = int(payload.get("quantity", 1))
+    except (TypeError, ValueError):
+        raise HTTPException(status_code=422, detail="quantity must be a whole number.")
+    resolution = payload.get("resolution") or "refund"
+    if resolution not in ("refund", "replace"):
+        raise HTTPException(status_code=422, detail="resolution must be 'refund' or 'replace'.")
+
+    service = ReturnService(db)
+    record = await service.create(
+        order_id=order.id,
+        order_item_id=item_id,
+        quantity=quantity,
+        reason=reason,
+        resolution=resolution,
+        refund_amount=None,
+        actor=user.email,
+    )
+    audit(db, user, "request_return", "return_request", record.id, f"{record.return_number} by customer {user.email}")
+    await db.flush()
+    return await service.payload(record)
+
+
+@router.get("/{order_id}/invoice.html")
+async def my_invoice_html(order_id: str, db: AsyncSession = Depends(get_db), user: User = Depends(get_current_user)):
+    """Printable GST tax invoice for the customer's own order."""
+    from fastapi.responses import HTMLResponse
+
+    from app.modules.orders.invoicing import build_invoice, render_invoice_html
+
+    order = await _authorize_order(db, order_id, user)
+    invoice = await build_invoice(db, order)
+    return HTMLResponse(render_invoice_html(invoice))
+
+
+@router.get("/{order_id}/invoice")
+async def my_invoice(order_id: str, db: AsyncSession = Depends(get_db), user: User = Depends(get_current_user)):
+    from app.modules.orders.invoicing import build_invoice
+
+    order = await _authorize_order(db, order_id, user)
+    if order.status == "placed":
+        from fastapi import HTTPException
+
+        raise HTTPException(status_code=409, detail="An invoice is available once the order is confirmed.")
+    return await build_invoice(db, order)
+
+
 @router.post("/{order_id}/cancel")
 async def cancel_order(order_id: str, db: AsyncSession = Depends(get_db), user: User = Depends(get_current_user)):
     from datetime import datetime, timezone

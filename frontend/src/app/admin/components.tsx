@@ -34,6 +34,9 @@ const STATUS_VARIANT: Record<string, BadgeVariant> = {
   delivery_failed: "destructive",
   return_requested: "warning",
   returned: "secondary",
+  // returns (RMA)
+  requested: "warning",
+  received: "success",
   cancelled: "destructive",
   // payments
   captured: "success",

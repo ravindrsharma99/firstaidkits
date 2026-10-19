@@ -3,7 +3,7 @@
 import { useEffect } from "react";
 import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
-import { Bell, Boxes, ClipboardList, CreditCard, FileCheck2, FileText, FolderTree, Images, LayoutDashboard, Loader2, Percent, Settings2, Star, TicketPercent, Truck, Users } from "lucide-react";
+import { BarChart3, Bell, Boxes, Building2, ClipboardList, CreditCard, FileCheck2, FileText, FolderTree, Images, LayoutDashboard, Loader2, Percent, RotateCcw, Settings2, Star, TicketPercent, Truck, Users } from "lucide-react";
 import { useAuth } from "@/lib/auth";
 import { useToast } from "@/components/toast";
 import { Button } from "@/components/ui/button";
@@ -11,12 +11,15 @@ import { cn } from "@/lib/utils";
 
 const NAV = [
   { href: "/admin", label: "Dashboard", icon: LayoutDashboard, exact: true },
+  { href: "/admin/reports", label: "Reports", icon: BarChart3, exact: false },
   { href: "/admin/orders", label: "Orders", icon: ClipboardList, exact: false },
+  { href: "/admin/returns", label: "Returns", icon: RotateCcw, exact: false },
   { href: "/admin/products", label: "Products", icon: Boxes, exact: false },
   { href: "/admin/categories", label: "Categories", icon: FolderTree, exact: false },
   { href: "/admin/coupons", label: "Coupons", icon: TicketPercent, exact: false },
   { href: "/admin/banners", label: "Banners", icon: Images, exact: false },
   { href: "/admin/reviews", label: "Reviews", icon: Star, exact: false },
+  { href: "/admin/corporate-quotes", label: "Quotes", icon: Building2, exact: false },
   { href: "/admin/prescriptions", label: "Prescriptions", icon: FileCheck2, exact: false },
   { href: "/admin/shipping", label: "Shipping", icon: Percent, exact: false },
   { href: "/admin/delivery", label: "Delivery", icon: Truck, exact: false },

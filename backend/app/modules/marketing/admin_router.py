@@ -354,15 +354,50 @@ async def quote_status_options(admin: User = Depends(require_admin)):
 
 @router.put("/corporate/quotes/{quote_id}")
 async def update_corporate_quote(quote_id: str, payload: dict, db: AsyncSession = Depends(get_db), admin: User = Depends(require_admin)):
+    """Update status, quoted amount and/or the internal note (all optional)."""
+    from decimal import Decimal
+
     from fastapi import HTTPException
 
     quote = await db.get(BulkQuoteRequest, quote_id)
     if not quote:
         raise HTTPException(status_code=404, detail="Quote request not found")
-    status = (payload or {}).get("status")
-    if status not in QUOTE_STATUSES:
-        raise HTTPException(status_code=422, detail=f"status must be one of {sorted(QUOTE_STATUSES)}")
-    quote.status = status
-    audit(db, admin, "update_corporate_quote", "bulk_quote_request", quote.id, f"status={status}")
+
+    payload = payload or {}
+    changed: list[str] = []
+
+    if "status" in payload:
+        status = payload["status"]
+        if status not in QUOTE_STATUSES:
+            raise HTTPException(status_code=422, detail=f"status must be one of {sorted(QUOTE_STATUSES)}")
+        quote.status = status
+        changed.append(f"status={status}")
+
+    if "quoted_amount" in payload:
+        raw = payload["quoted_amount"]
+        if raw in (None, ""):
+            quote.quoted_amount = None
+        else:
+            try:
+                value = Decimal(str(raw)).quantize(Decimal("0.01"))
+            except Exception:
+                raise HTTPException(status_code=422, detail="quoted_amount must be a number")
+            if value < 0:
+                raise HTTPException(status_code=422, detail="quoted_amount cannot be negative")
+            quote.quoted_amount = value
+        changed.append(f"quoted_amount={quote.quoted_amount}")
+
+    if "admin_note" in payload:
+        raw = payload["admin_note"]
+        note = (str(raw).strip() if raw is not None else "") or None
+        if note and len(note) > 2000:
+            raise HTTPException(status_code=422, detail="admin_note is too long (max 2000 characters)")
+        quote.admin_note = note
+        changed.append("admin_note")
+
+    if not changed:
+        raise HTTPException(status_code=422, detail="Provide status, quoted_amount and/or admin_note")
+
+    audit(db, admin, "update_corporate_quote", "bulk_quote_request", quote.id, ", ".join(changed))
     await db.flush()
     return _quote_payload(quote)

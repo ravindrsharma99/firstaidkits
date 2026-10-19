@@ -5,7 +5,7 @@
 
 import { useEffect, useState, type FormEvent } from "react";
 import Link from "next/link";
-import { useParams } from "next/navigation";
+import { useParams, useRouter } from "next/navigation";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import {
   AlertCircle,
@@ -29,7 +29,7 @@ import {
   X,
 } from "lucide-react";
 import { api, ApiError } from "@/lib/api";
-import type { AdminShipment } from "@/lib/types";
+import type { AdminShipment, ReturnableItem } from "@/lib/types";
 import { cn, formatINR } from "@/lib/utils";
 import { useToast } from "@/components/toast";
 import { Badge } from "@/components/ui/badge";
@@ -154,12 +154,27 @@ function Dialog({
 /** Statuses the backend counts as a captured payment (refundable money). */
 const CAPTURED_PAYMENT_STATUSES = new Set(["captured", "partially_refunded", "refunded"]);
 
+/** Order statuses whose lines the backend will still accept a return for. */
+const RETURNABLE_ORDER_STATUSES = new Set([
+  "shipped",
+  "in_transit",
+  "out_for_delivery",
+  "delivered",
+  "return_requested",
+]);
+
+function defaultRefundFor(item: ReturnableItem | null, qty: number): string {
+  if (!item) return "";
+  return (Number(item.unit_price) * qty).toFixed(2);
+}
+
 export default function AdminOrderWorkspacePage() {
   const params = useParams<{ id: string }>();
   const id = typeof params?.id === "string" ? params.id : "";
 
   const { toast } = useToast();
   const qc = useQueryClient();
+  const router = useRouter();
 
   const { data, isLoading, isError, error, refetch } = useQuery({
     queryKey: [...PAGE_KEY, id],
@@ -190,9 +205,20 @@ export default function AdminOrderWorkspacePage() {
 
   const [busy, setBusy] = useState<string | null>(null);
 
+  // raise-return dialog
+  const [raiseOpen, setRaiseOpen] = useState(false);
+  const [raiseItemId, setRaiseItemId] = useState("");
+  const [raiseQty, setRaiseQty] = useState(1);
+  const [raiseReason, setRaiseReason] = useState("");
+  const [raiseResolution, setRaiseResolution] = useState<"refund" | "replace">("refund");
+  const [raiseAmount, setRaiseAmount] = useState("");
+  const [raiseError, setRaiseError] = useState<string | null>(null);
+  const [raiseBusy, setRaiseBusy] = useState(false);
+
   const order = data?.order;
   const money = data?.money;
   const allowed = data?.allowed_actions;
+  const canRaiseReturn = Boolean(order && RETURNABLE_ORDER_STATUSES.has(order.status));
 
   const couriersQ = useQuery({
     queryKey: ["admin", "couriers"],
@@ -201,6 +227,32 @@ export default function AdminOrderWorkspacePage() {
   });
   const enabledCouriers = (couriersQ.data ?? []).filter((c) => c.enabled);
   const effectiveProvider = bookProvider || enabledCouriers[0]?.code || "";
+
+  // returnable lines for the "Raise return" dialog
+  const returnableQ = useQuery({
+    queryKey: ["admin", "returnable", id],
+    queryFn: () => api.adminReturnableItems(id),
+    enabled: raiseOpen && Boolean(id),
+  });
+  const returnableItems = (returnableQ.data?.items ?? []).filter(
+    (item) => item.returnable_quantity > 0
+  );
+  const raiseSelected = returnableItems.find((item) => item.order_item_id === raiseItemId) ?? null;
+
+  useEffect(() => {
+    if (!raiseOpen) return;
+    if (returnableItems.length === 0) {
+      if (raiseItemId) setRaiseItemId("");
+      return;
+    }
+    if (!returnableItems.some((item) => item.order_item_id === raiseItemId)) {
+      const first = returnableItems[0];
+      setRaiseItemId(first.order_item_id);
+      setRaiseQty(1);
+      setRaiseAmount(defaultRefundFor(first, 1));
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [raiseOpen, returnableQ.data]);
 
   const hasCapturedPayment = Boolean(
     data?.payments.some((p) => CAPTURED_PAYMENT_STATUSES.has(p.status))
@@ -212,6 +264,74 @@ export default function AdminOrderWorkspacePage() {
       qc.invalidateQueries({ queryKey: ["admin", "orders"] }),
       qc.invalidateQueries({ queryKey: ["admin", "dashboard"] }),
     ]);
+  };
+
+  const openRaise = () => {
+    setRaiseItemId("");
+    setRaiseQty(1);
+    setRaiseReason("");
+    setRaiseResolution("refund");
+    setRaiseAmount("");
+    setRaiseError(null);
+    setRaiseOpen(true);
+  };
+
+  const chooseRaiseItem = (itemId: string) => {
+    const item = returnableItems.find((row) => row.order_item_id === itemId) ?? null;
+    setRaiseItemId(itemId);
+    setRaiseQty(1);
+    setRaiseAmount(defaultRefundFor(item, 1));
+  };
+
+  const changeRaiseQty = (value: number) => {
+    const max = raiseSelected?.returnable_quantity ?? 1;
+    const qty = Math.min(Math.max(1, Number.isFinite(value) ? Math.floor(value) : 1), max);
+    setRaiseQty(qty);
+    setRaiseAmount(defaultRefundFor(raiseSelected, qty));
+  };
+
+  const submitRaiseReturn = async (e: FormEvent<HTMLFormElement>) => {
+    e.preventDefault();
+    if (!raiseSelected) {
+      setRaiseError("Select an order line to return.");
+      return;
+    }
+    const reason = raiseReason.trim();
+    if (reason.length < 3) {
+      setRaiseError("Give a reason for the return (at least 3 characters).");
+      return;
+    }
+    const amount = raiseAmount.trim();
+    if (amount !== "" && !/^\d+(\.\d{1,2})?$/.test(amount)) {
+      setRaiseError("Enter a valid refund amount, e.g. 250 or 250.50.");
+      return;
+    }
+    setRaiseBusy(true);
+    setRaiseError(null);
+    try {
+      const result = await api.adminCreateReturn({
+        order_id: id,
+        order_item_id: raiseSelected.order_item_id,
+        quantity: raiseQty,
+        reason,
+        resolution: raiseResolution,
+        refund_amount: amount || undefined,
+      });
+      toast(`Return ${result.return_number} raised for ${result.item.product_name}.`, "success");
+      setRaiseOpen(false);
+      await Promise.all([
+        qc.invalidateQueries({ queryKey: ["admin", "returnable", id] }),
+        qc.invalidateQueries({ queryKey: ["admin", "order", id] }),
+        qc.invalidateQueries({ queryKey: ["admin", "returns"] }),
+        qc.invalidateQueries({ queryKey: ["admin", "orders"] }),
+        qc.invalidateQueries({ queryKey: ["admin", "dashboard"] }),
+      ]);
+      router.push(`/admin/returns/${result.id}`);
+    } catch (err) {
+      setRaiseError(errorMessage(err, "Could not raise the return."));
+    } finally {
+      setRaiseBusy(false);
+    }
   };
 
   const openBook = () => {
@@ -496,6 +616,11 @@ export default function AdminOrderWorkspacePage() {
             <Button size="sm" onClick={openBook} disabled={!allowed.can_ship || bookBusy}>
               <Truck className="h-4 w-4" /> Book shipment
             </Button>
+            {canRaiseReturn && (
+              <Button variant="outline" size="sm" onClick={openRaise} disabled={raiseBusy}>
+                <RotateCcw className="h-4 w-4" /> Raise return
+              </Button>
+            )}
             <Button
               variant="outline"
               size="sm"
@@ -1011,6 +1136,140 @@ export default function AdminOrderWorkspacePage() {
           </SectionCard>
         </div>
       </div>
+
+      {/* ------------------------------------------------------- raise dialog */}
+      {raiseOpen && (
+        <Dialog
+          title="Raise return"
+          description={`Start an RMA against a line of ${order.order_number}.`}
+          onClose={() => {
+            if (!raiseBusy) setRaiseOpen(false);
+          }}
+        >
+          {returnableQ.isLoading ? (
+            <p className="flex items-center gap-2 text-sm text-muted-foreground">
+              <Loader2 className="h-4 w-4 animate-spin" /> Checking which items can still be returned…
+            </p>
+          ) : returnableQ.isError ? (
+            <p className={inlineErrorClass}>Could not load the returnable items for this order.</p>
+          ) : returnableQ.data && !returnableQ.data.can_request ? (
+            <p className={inlineErrorClass}>
+              This order is in status “{statusLabel(returnableQ.data.order.status)}” and can no longer be
+              returned.
+            </p>
+          ) : returnableItems.length === 0 ? (
+            <p className={inlineErrorClass}>
+              Every line on this order has already been returned, so there is nothing left to raise.
+            </p>
+          ) : (
+            <form onSubmit={submitRaiseReturn} className="space-y-4" noValidate>
+              {raiseError && (
+                <p role="alert" className={cn(inlineErrorClass, "flex items-start gap-2")}>
+                  <AlertCircle className="mt-0.5 h-3.5 w-3.5 shrink-0" />
+                  <span>{raiseError}</span>
+                </p>
+              )}
+              <div>
+                <label htmlFor="raise-item" className={labelClass}>
+                  Item
+                </label>
+                <select
+                  id="raise-item"
+                  className={selectClass}
+                  value={raiseItemId}
+                  onChange={(e) => chooseRaiseItem(e.target.value)}
+                  disabled={raiseBusy}
+                >
+                  {returnableItems.map((item) => (
+                    <option key={item.order_item_id} value={item.order_item_id}>
+                      {item.product_name}
+                      {item.sku ? ` (${item.sku})` : ""} · {item.returnable_quantity} returnable
+                    </option>
+                  ))}
+                </select>
+              </div>
+
+              <div className="grid grid-cols-2 gap-3">
+                <div>
+                  <label htmlFor="raise-qty" className={labelClass}>
+                    Quantity
+                  </label>
+                  <Input
+                    id="raise-qty"
+                    type="number"
+                    min={1}
+                    max={raiseSelected?.returnable_quantity ?? 1}
+                    value={raiseQty}
+                    onChange={(e) => changeRaiseQty(Number(e.target.value))}
+                    disabled={raiseBusy}
+                  />
+                  <p className="mt-1 text-[11px] text-muted-foreground">
+                    {raiseSelected?.returnable_quantity ?? 0} of{" "}
+                    {raiseSelected?.ordered_quantity ?? 0} unit(s) can still be returned.
+                  </p>
+                </div>
+                <div>
+                  <label htmlFor="raise-resolution" className={labelClass}>
+                    Resolution
+                  </label>
+                  <select
+                    id="raise-resolution"
+                    className={selectClass}
+                    value={raiseResolution}
+                    onChange={(e) => setRaiseResolution(e.target.value as "refund" | "replace")}
+                    disabled={raiseBusy}
+                  >
+                    <option value="refund">Refund the customer</option>
+                    <option value="replace">Send a replacement</option>
+                  </select>
+                </div>
+              </div>
+
+              <div>
+                <label htmlFor="raise-amount" className={labelClass}>
+                  Refund amount (₹)
+                </label>
+                <Input
+                  id="raise-amount"
+                  inputMode="decimal"
+                  value={raiseAmount}
+                  onChange={(e) => setRaiseAmount(e.target.value)}
+                  disabled={raiseBusy}
+                />
+                <p className="mt-1 text-[11px] text-muted-foreground">
+                  Defaults to unit price × quantity — edit if you are refunding a different amount.
+                </p>
+              </div>
+
+              <div>
+                <label htmlFor="raise-reason" className={labelClass}>
+                  Reason <span className="text-alert-600">*</span>
+                </label>
+                <textarea
+                  id="raise-reason"
+                  className={textareaClass}
+                  value={raiseReason}
+                  onChange={(e) => setRaiseReason(e.target.value)}
+                  placeholder="Why is the customer returning this?"
+                  required
+                  minLength={3}
+                  disabled={raiseBusy}
+                />
+              </div>
+
+              <div className="flex flex-wrap gap-2 border-t pt-3">
+                <Button type="submit" disabled={raiseBusy}>
+                  {raiseBusy ? <Loader2 className="h-4 w-4 animate-spin" /> : <RotateCcw className="h-4 w-4" />}
+                  {raiseBusy ? "Raising…" : "Raise return"}
+                </Button>
+                <Button type="button" variant="ghost" onClick={() => setRaiseOpen(false)} disabled={raiseBusy}>
+                  Cancel
+                </Button>
+              </div>
+            </form>
+          )}
+        </Dialog>
+      )}
 
       {/* ------------------------------------------------------- book dialog */}
       {bookOpen && (

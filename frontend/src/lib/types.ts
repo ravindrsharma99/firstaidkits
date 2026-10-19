@@ -934,10 +934,98 @@ export interface AdminReviewModeration extends AdminReview {
 }
 
 // ---------------------------------------------------------------------------
+// Admin reports — sales + GST (GET /admin/reports/*)
+// ---------------------------------------------------------------------------
+
+export interface SalesReportRange {
+  from: string;
+  to: string;
+  days: number;
+}
+
+export interface SalesReportTotals {
+  orders: number;
+  units: number;
+  /** Server-computed money values — always decimal strings. */
+  revenue: string;
+  aov: string;
+  discount: string;
+  shipping_collected: string;
+  cod_fees: string;
+  tax: string;
+  courier_cost: string;
+  refunds: string;
+  net_revenue: string;
+}
+
+export interface SalesReportDaily {
+  date: string;
+  orders: number;
+  revenue: string;
+}
+
+export interface SalesReportPaymentMethod {
+  method: string;
+  orders: number;
+  revenue: string;
+}
+
+export interface SalesReportProduct {
+  product_id: string;
+  name: string;
+  sku: string;
+  units: number;
+  revenue: string;
+}
+
+export interface SalesReportCoupon {
+  code: string;
+  orders: number;
+  discount: string;
+}
+
+export interface SalesReport {
+  range: SalesReportRange;
+  totals: SalesReportTotals;
+  /** order status → count */
+  by_status: Record<string, number>;
+  by_payment_method: SalesReportPaymentMethod[];
+  /** One entry per day in the range, including zero-revenue days. */
+  daily: SalesReportDaily[];
+  top_products: SalesReportProduct[];
+  top_coupons: SalesReportCoupon[];
+  cancelled_orders: number;
+}
+
+export interface GstTotals {
+  taxable_value: string;
+  cgst: string;
+  sgst: string;
+  igst: string;
+  tax: string;
+}
+
+export interface GstRateRow extends GstTotals {
+  rate: string;
+}
+
+export interface GstReport {
+  month: string;
+  seller_state: string;
+  seller_gstin: string | null;
+  orders: number;
+  invoices_issued: number;
+  inter_state_orders: number;
+  intra_state_orders: number;
+  totals: GstTotals;
+  by_rate: GstRateRow[];
+}
+
+// ---------------------------------------------------------------------------
 // Admin corporate quotes (GET /admin/corporate/quotes)
 // ---------------------------------------------------------------------------
 
-export interface AdminCorporateQuote {
+export interface CorporateQuote {
   id: string;
   user_id?: string | null;
   /** List endpoint returns `company_name`; the PUT response returns `company`. */
@@ -956,9 +1044,183 @@ export interface AdminCorporateQuote {
   created_at: string;
 }
 
-export interface AdminCorporateQuotesPage {
-  items: AdminCorporateQuote[];
+/** All fields optional — the backend treats the PUT body as a partial update. */
+export interface CorporateQuoteUpdate {
+  status?: string;
+  quoted_amount?: string | null;
+  admin_note?: string | null;
+}
+
+export interface CorporateQuoteList {
+  items: CorporateQuote[];
   total: number;
   page: number;
   page_size: number;
+}
+
+/** Backwards-compatible aliases for the original admin quote type names. */
+export type AdminCorporateQuote = CorporateQuote;
+export type AdminCorporateQuotesPage = CorporateQuoteList;
+
+// ---------------------------------------------------------------------------
+// Admin returns (RMA) — GET /admin/returns, /admin/returns/{id},
+// /admin/orders/{order_id}/returnable and the approve/reject/receive/refund
+// actions. Returns are always raised against a single order line.
+// ---------------------------------------------------------------------------
+
+export type ReturnStatus =
+  | "requested"
+  | "approved"
+  | "pickup_scheduled"
+  | "in_transit"
+  | "received"
+  | "refunded"
+  | "rejected";
+
+export type ReturnResolution = "refund" | "replace";
+
+/** Compact row returned by GET /admin/returns. */
+export interface ReturnSummary {
+  id: string;
+  return_number: string;
+  order_id: string;
+  order_number: string;
+  customer_name: string | null;
+  customer_email: string | null;
+  product_name: string;
+  sku: string | null;
+  quantity: number;
+  reason: string;
+  status: ReturnStatus;
+  resolution: ReturnResolution;
+  refund_amount: string | null;
+  created_at: string | null;
+}
+
+export interface ReturnList {
+  items: ReturnSummary[];
+  total: number;
+  page: number;
+  page_size: number;
+}
+
+export interface ReturnCustomer {
+  id: string | null;
+  name: string | null;
+  email: string | null;
+  phone: string | null;
+}
+
+export interface ReturnOrderItem {
+  id: string;
+  product_id: string | null;
+  product_name: string;
+  sku: string | null;
+  ordered_quantity: number | null;
+  unit_price: string | null;
+}
+
+export interface ReturnShipment {
+  id: string;
+  awb: string | null;
+  courier_name: string | null;
+  status: string;
+  is_mock: boolean;
+}
+
+export interface ReturnRefund {
+  id: string;
+  amount: string;
+  status: string;
+  provider: string | null;
+  is_mock: boolean;
+}
+
+export interface ReturnAllowedActions {
+  can_approve: boolean;
+  can_reject: boolean;
+  can_receive: boolean;
+  can_refund: boolean;
+}
+
+/** Full return payload returned by every read/action endpoint. */
+export interface ReturnDetail {
+  id: string;
+  return_number: string;
+  order_id: string;
+  order_number: string;
+  order_status: string;
+  order_total: string;
+  order_created_at: string | null;
+  customer: ReturnCustomer;
+  item: ReturnOrderItem;
+  quantity: number;
+  reason: string;
+  status: ReturnStatus;
+  resolution: ReturnResolution;
+  refund_amount: string | null;
+  admin_note: string | null;
+  created_at: string | null;
+  approved_at: string | null;
+  received_at: string | null;
+  processed_at: string | null;
+  shipment: ReturnShipment | null;
+  refund: ReturnRefund | null;
+  allowed_actions: ReturnAllowedActions;
+  /** Only present on the refund action response. */
+  refund_summary?: AdminRefundSummary;
+}
+
+export interface ReturnableOrderInfo {
+  id: string;
+  order_number: string;
+  status: string;
+  total: string;
+  delivered_at: string | null;
+}
+
+export interface ReturnableItem {
+  order_item_id: string;
+  product_id: string | null;
+  product_name: string;
+  sku: string | null;
+  ordered_quantity: number;
+  returned_quantity: number;
+  returnable_quantity: number;
+  unit_price: string;
+}
+
+export interface ReturnableOrder {
+  order: ReturnableOrderInfo;
+  items: ReturnableItem[];
+  can_request: boolean;
+}
+
+export interface AdminCreateReturnInput {
+  order_id: string;
+  order_item_id: string;
+  quantity: number;
+  reason: string;
+  resolution?: ReturnResolution;
+  refund_amount?: string;
+}
+
+export interface AdminApproveReturnInput {
+  resolution?: ReturnResolution;
+  note?: string;
+  book_shipment?: boolean;
+  provider_code?: string;
+}
+
+export interface AdminRejectReturnInput {
+  reason: string;
+}
+
+export interface AdminReceiveReturnInput {
+  restock?: boolean;
+}
+
+export interface AdminRefundReturnInput {
+  amount?: string;
+  manual?: boolean;
 }

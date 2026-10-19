@@ -6,6 +6,7 @@
 
 import type {
   Address,
+  AdminApproveReturnInput,
   AdminBanner,
   AdminBannerInput,
   AdminCancelOrderInput,
@@ -14,6 +15,7 @@ import type {
   AdminCategoryInput,
   AdminCreateRefundInput,
   AdminCreateRefundResult,
+  AdminCreateReturnInput,
   AdminCorporateQuote,
   AdminCorporateQuotesPage,
   AdminCoupon,
@@ -38,6 +40,9 @@ import type {
   AdminProductInput,
   AdminProductRow,
   AdminProductStatus,
+  AdminReceiveReturnInput,
+  AdminRefundReturnInput,
+  AdminRejectReturnInput,
   AdminRefundsResponse,
   AdminReviewModeration,
   AdminReviewsPage,
@@ -51,12 +56,18 @@ import type {
   AdminWarehouse,
   Cart,
   Category,
+  CorporateQuoteUpdate,
   DeliveryZoneInput,
   DeliveryZoneUpdate,
+  GstReport,
   Order,
   Page,
   PendingPrescription,
   Product,
+  ReturnDetail,
+  ReturnList,
+  ReturnableOrder,
+  SalesReport,
   ShippingConfig,
   ShippingPolicy,
   ShippingQuote,
@@ -225,6 +236,11 @@ export const api = {
   // admin — dashboard
   adminDashboard: () => request<AdminDashboard>("/admin/dashboard"),
 
+  // admin — reports
+  adminSalesReport: (days = 30) => request<SalesReport>(`/admin/reports/sales${qs({ days })}`),
+  /** Omit `month` for the server's current month. */
+  adminGstReport: (month?: string) => request<GstReport>(`/admin/reports/gst${qs({ month })}`),
+
   // admin — orders
   adminOrders: (params: { status?: string; page?: number; page_size?: number } = {}) =>
     request<AdminOrdersPage>(`/admin/orders${qs(params)}`),
@@ -263,6 +279,23 @@ export const api = {
       method: "POST",
       body: JSON.stringify(data),
     }),
+
+  // admin — returns (RMA)
+  adminReturns: (params: { status?: string; q?: string; page?: number; page_size?: number } = {}) =>
+    request<ReturnList>(`/admin/returns${qs(params)}`),
+  adminReturn: (id: string) => request<ReturnDetail>(`/admin/returns/${id}`),
+  adminCreateReturn: (input: AdminCreateReturnInput) =>
+    request<ReturnDetail>("/admin/returns", { method: "POST", body: JSON.stringify(input) }),
+  adminApproveReturn: (id: string, input: AdminApproveReturnInput) =>
+    request<ReturnDetail>(`/admin/returns/${id}/approve`, { method: "POST", body: JSON.stringify(input) }),
+  adminRejectReturn: (id: string, input: AdminRejectReturnInput) =>
+    request<ReturnDetail>(`/admin/returns/${id}/reject`, { method: "POST", body: JSON.stringify(input) }),
+  adminReceiveReturn: (id: string, input: AdminReceiveReturnInput) =>
+    request<ReturnDetail>(`/admin/returns/${id}/receive`, { method: "POST", body: JSON.stringify(input) }),
+  adminRefundReturn: (id: string, input: AdminRefundReturnInput) =>
+    request<ReturnDetail>(`/admin/returns/${id}/refund`, { method: "POST", body: JSON.stringify(input) }),
+  adminReturnableItems: (order_id: string) =>
+    request<ReturnableOrder>(`/admin/orders/${order_id}/returnable`),
 
   // admin — GST invoices + invoice settings
   adminInvoice: (order_id: string) => request<AdminInvoice>(`/admin/orders/${order_id}/invoice`),
@@ -403,7 +436,7 @@ export const api = {
   // admin — corporate quotes
   adminCorporateQuotes: (params: { status?: string; page?: number; page_size?: number } = {}) =>
     request<AdminCorporateQuotesPage>(`/admin/corporate/quotes${qs(params)}`),
-  adminUpdateCorporateQuote: (id: string, data: { status: string }) =>
+  adminUpdateCorporateQuote: (id: string, data: CorporateQuoteUpdate) =>
     request<AdminCorporateQuote>(`/admin/corporate/quotes/${id}`, { method: "PUT", body: JSON.stringify(data) }),
   adminQuoteStatuses: () => request<string[]>("/admin/corporate/quote-statuses"),
 
