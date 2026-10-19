@@ -92,13 +92,24 @@ provisioned.
 |------|------------------|
 | `/admin` | KPIs, recent orders |
 | `/admin/orders` | Order status transitions, AWB, notes |
-| `/admin/products` | Low stock, inventory adjustments |
+| `/admin/products` | Full catalogue CRUD: create/edit/archive products, kit-content manifests, images, pricing, opening stock, plus low-stock & inventory adjustments |
+| `/admin/categories` | Category CRUD, images, ordering, activation; refuses to delete a category still in use |
+| `/admin/coupons` | Coupon CRUD with percentage/flat rules, caps, minimum order, usage limits, validity windows |
+| `/admin/banners` | Homepage/banner content by placement (hero, strip, category, checkout, PDP) |
+| `/admin/reviews` | Moderation queue — approve/reject/delete; product ratings recompute automatically |
+| `/admin/users` | Customer/staff directory, roles, activation, spend & recent orders (self-demotion and last-admin removal blocked) |
 | `/admin/prescriptions` | Review queue (approve / reject) |
 | `/admin/shipping` | Free-delivery promotion: **on/off switch** + threshold |
 | `/admin/delivery` | Courier providers (enable/disable each), global mock/live courier mode, **delivery-zone CRUD** |
 | `/admin/payments` | Payment gateway enable/disable, active gateway, **mock/live mode**, COD status |
 | `/admin/settings` | **Feature flags** (on/off): COD, guest checkout, reviews, corporate quotes, prescriptions, kit builder, maintenance mode |
 | `/admin/notifications` | Transactional notification audit trail (mock sends labelled) |
+
+Catalogue writes are validated server-side and audit-logged: duplicate slugs/SKUs are
+rejected, a kit manifest must add up to the item count advertised in the product name
+(e.g. "(40 items)"), money is parsed as `Decimal`, and products are archived rather
+than hard-deleted so historical orders keep resolving. Corporate quote requests can be
+moved through `pending → contacted → quoted → won/lost` from the admin API.
 
 Feature flags are stored in `AdminSetting` and applied immediately:
 
@@ -137,5 +148,5 @@ the admin audit log.
 ## ✅ Tests
 
 ```bash
-cd backend && ./.venv/bin/python -m pytest tests/ -q   # 106 passing
+cd backend && ./.venv/bin/python -m pytest tests/ -q   # 126 passing
 ```
