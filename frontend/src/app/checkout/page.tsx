@@ -715,10 +715,22 @@ export default function CheckoutPage() {
                 </CardContent>
               </Card>
 
+              {config.maintenance_mode && (
+                <div className="rounded-lg border border-amber-300 bg-amber-50 p-3 text-sm text-amber-900">
+                  We&apos;re doing quick maintenance right now, so orders can&apos;t be placed. Your cart is saved —
+                  please try again in a few minutes.
+                </div>
+              )}
+
               <div className="flex flex-col gap-3 sm:flex-row">
                 <Button variant="outline" onClick={() => setStep(2)}><ChevronLeft className="h-4 w-4" /> Back</Button>
-                <Button size="lg" className="flex-1" disabled={placeOrder.isPending} onClick={() => placeOrder.mutate()}>
-                  {placeOrder.isPending ? "Placing order…" : "Place Order"}
+                <Button
+                  size="lg"
+                  className="flex-1"
+                  disabled={placeOrder.isPending || config.maintenance_mode}
+                  onClick={() => placeOrder.mutate()}
+                >
+                  {config.maintenance_mode ? "Checkout paused" : placeOrder.isPending ? "Placing order…" : "Place Order"}
                 </Button>
               </div>
             </div>
