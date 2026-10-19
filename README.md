@@ -17,9 +17,11 @@ India-focused first-aid-kit e-commerce platform.
 ## 📦 Project structure
 
 ```
-firstaid-pro/
+firstaid-pro/               ← repository root
 ├── backend/          FastAPI app (app/modules, app/models, app/integrations, alembic, tests)
-└── frontend/         Next.js app (src/app, src/components, src/lib)
+├── frontend/         Next.js app (src/app, src/components, src/lib)
+├── scripts/          Utilities (image generation, one-off data updates)
+└── infrastructure/   Deployment configs
 ```
 
 ## 🚀 Quick start (development)
@@ -27,7 +29,7 @@ firstaid-pro/
 ### Backend
 
 ```bash
-cd firstaid-pro/backend
+cd backend
 python -m venv .venv && source .venv/bin/activate
 pip install -r requirements.txt
 cp .env.example .env            # adjust DATABASE_URL if needed
@@ -41,7 +43,7 @@ API docs: <http://localhost:8002/docs>
 ### Frontend
 
 ```bash
-cd firstaid-pro/frontend
+cd frontend
 npm install
 npm run dev                     # http://localhost:3000, proxies /api/v1 -> :8002
 ```
@@ -49,7 +51,7 @@ npm run dev                     # http://localhost:3000, proxies /api/v1 -> :800
 ### Tests
 
 ```bash
-cd firstaid-pro/backend
+cd backend
 python -m pytest tests/ -q
 ```
 
