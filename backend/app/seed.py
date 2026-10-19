@@ -80,7 +80,6 @@ CONTENTS: dict[str, list[dict]] = {
         {"qty": 1, "name": "Disposable gloves (2 pairs)"},
         {"qty": 1, "name": "First-aid guide booklet"},
         {"qty": 1, "name": "Wall-mountable storage box"},
-        {"qty": 1, "name": "Steel scissors"},
     ],
     "Premium Home First-Aid Kit — 80 Items": [
         {"qty": 20, "name": "Adhesive bandages (assorted sizes)"},
@@ -88,6 +87,7 @@ CONTENTS: dict[str, list[dict]] = {
         {"qty": 10, "name": "Alcohol prep pads"},
         {"qty": 6, "name": "Wound closure strips"},
         {"qty": 5, "name": "Cotton swabs (packs)"},
+        {"qty": 5, "name": "Disposable glove pairs"},
         {"qty": 4, "name": "Microporous tape rolls"},
         {"qty": 3, "name": "Crepe bandage 10 cm"},
         {"qty": 3, "name": "Safety pins (pack)"},
@@ -298,11 +298,9 @@ CONTENTS: dict[str, list[dict]] = {
     ],
     "Burn Gel Sachet (Pack of 6)": [
         {"qty": 6, "name": "Burn gel sachets 10 g (hydrogel)"},
-        {"qty": 1, "name": "Usage instruction slip"},
     ],
     "N95 Respirator Mask (Pack of 5)": [
         {"qty": 5, "name": "N95 respirator masks (IS 9473 certified)"},
-        {"qty": 1, "name": "Resealable storage pouch"},
     ],
     "Disposable Gloves Nitrile (Pair)": [
         {"qty": 2, "name": "Nitrile examination gloves, powder-free"},
@@ -314,7 +312,6 @@ CONTENTS: dict[str, list[dict]] = {
     ],
     "Glucose Tablets (Tube of 10)": [
         {"qty": 10, "name": "Glucose tablets 4 g (orange flavour)"},
-        {"qty": 1, "name": "Dispenser tube"},
     ],
     "Sterile Saline Eyewash 250ml": [
         {"qty": 1, "name": "Sterile normal saline eyewash 250 ml"},

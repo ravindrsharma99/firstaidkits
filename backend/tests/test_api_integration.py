@@ -107,6 +107,63 @@ class TestCartCheckoutFlow:
         r = await client.post("/api/v1/checkout/order", json={"address": {"full_name": "A", "phone": "9999999999", "line1": "St 1", "city": "C", "state": "S", "pincode": "122015"}, "delivery_method": "standard", "payment_method": "upi", "guest_email": "e@e.in"}, headers=headers)
         assert r.status_code == 400
 
+    async def test_order_and_payment_emit_notifications(self, client: AsyncClient, session):
+        """Order placement + mock payment capture must write notification rows.
+
+        Regression test: confirm_payment() appends to order.status_history, which
+        used to lazy-load inside async code and 500 (MissingGreenlet).
+        """
+        headers = await _register_and_login(client, "notif@test.in")
+        product = await _seed_product(session)
+        guest = {"X-Guest-Token": "notif-token"}
+        await client.post("/api/v1/cart/items", json={"product_id": product.id, "quantity": 1}, headers={**headers, **guest})
+        placed = await client.post(
+            "/api/v1/checkout/order",
+            json={
+                "address": {"full_name": "A", "phone": "9999999999", "line1": "St 1", "city": "Gurugram", "state": "Haryana", "pincode": "122015"},
+                "delivery_method": "standard",
+                "payment_method": "upi",
+                "guest_email": "notif@test.in",
+            },
+            headers={**headers, **guest},
+        )
+        assert placed.status_code == 201, placed.text
+        order_id = placed.json()["id"]
+
+        created = await client.post(f"/api/v1/payments/create-order?order_id={order_id}", headers=headers)
+        assert created.status_code == 200, created.text
+        done = await client.post(f"/api/v1/payments/mock/complete?order_id={order_id}", headers=headers)
+        assert done.status_code == 200, done.text
+        assert done.json()["status"] == "captured"
+
+        # Verify through the admin audit API (avoids touching the shared test
+        # session's transaction after the app has committed).
+        from uuid import uuid4
+
+        from app.core.security import create_access_token
+        from app.models.user import User
+
+        admin = User(
+            id=str(uuid4()),
+            email=f"notifadmin{uuid4().hex[:6]}@test.in",
+            full_name="Notif Admin",
+            role="admin",
+            is_active=True,
+        )
+        session.add(admin)
+        await session.commit()
+        listing = await client.get(
+            "/api/v1/admin/notifications?page_size=100",
+            headers={"Authorization": f"Bearer {create_access_token(admin.id, 'admin')}"},
+        )
+        assert listing.status_code == 200, listing.text
+        items = [i for i in listing.json()["items"] if i["user_id"]]
+        templates = {i["template"] for i in items}
+        assert "order_confirmed" in templates, templates
+        assert "payment_captured" in templates, templates
+        sent = [i for i in items if i["status"] == "sent"]
+        assert sent and all(i["provider"].startswith("mock_") for i in sent), [i["provider"] for i in items]
+
 
 class TestAdminAuth:
     async def test_customer_cannot_access_admin(self, client: AsyncClient):

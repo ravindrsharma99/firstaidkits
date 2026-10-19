@@ -35,6 +35,10 @@ async def upload_prescription(
     db: AsyncSession = Depends(get_db),
     user: User = Depends(get_current_user),
 ):
+    from app.modules.settings.service import is_feature_enabled
+
+    if not await is_feature_enabled(db, "prescription_flow_enabled"):
+        raise Forbidden("Prescription uploads are currently disabled.")
     content = await file.read()
     try:
         key = storage.store_prescription(user.id, content, file.content_type or "")
@@ -131,4 +135,12 @@ async def review_prescription(
     rx.notes = reason if action == "clarify" else rx.notes
     db.add(PrescriptionReview(id=str(uuid4()), prescription_id=rx.id, reviewer_id=reviewer.id, action=action, reason=reason))
     await db.flush()
+    try:
+        from app.modules.notifications.triggers import notify_prescription_decision
+
+        await notify_prescription_decision(db, rx, action, reason)
+    except Exception:
+        import logging
+
+        logging.getLogger("firstaidpro").exception("prescription notification failed safely")
     return {"id": rx.id, "status": rx.status}

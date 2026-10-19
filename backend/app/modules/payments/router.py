@@ -16,8 +16,21 @@ from app.models.enums import PaymentMethod, PaymentStatus
 from app.models.order import Order
 from app.models.payment import Payment, PaymentEvent
 from app.modules.checkout.service import CheckoutService
+from app.modules.settings.service import mock_payments_enabled
 
 router = APIRouter(prefix="/payments", tags=["payments"])
+
+
+async def _notify_payment_captured(db: AsyncSession, order: Order, payment: Payment) -> None:
+    """Fire the payment_captured notification; never let it break the response."""
+    try:
+        from app.modules.notifications.triggers import notify_payment_captured
+
+        await notify_payment_captured(db, order, payment)
+    except Exception:
+        import logging
+
+        logging.getLogger("firstaidpro").exception("payment_captured notification failed safely")
 
 
 @router.post("/create-order")
@@ -29,7 +42,7 @@ async def create_payment_order(order_id: str, db: AsyncSession = Depends(get_db)
     existing = (await db.execute(select(Payment).where(Payment.order_id == order.id, Payment.status == PaymentStatus.CREATED.value))).scalars().first()
     if existing:
         return {"razorpay_order_id": existing.provider_order_id, "amount": existing.amount, "currency": existing.currency, "key_id": settings.razorpay_key_id, "is_mock": existing.is_mock}
-    gw = PaymentGateway()
+    gw = PaymentGateway(force_mock=await mock_payments_enabled(db))
     rzp_order = await gw.create_order(order.total, receipt=order.order_number)
     payment = Payment(
         id=str(uuid4()),
@@ -81,13 +94,14 @@ async def verify_payment(
     order = await db.get(Order, payment.order_id)
     await CheckoutService(db).confirm_payment(order.id)
     await db.flush()
+    await _notify_payment_captured(db, order, payment)
     return {"status": "captured", "order_number": order.order_number, "order_id": order.id}
 
 
 @router.post("/mock/complete")
 async def mock_complete_payment(order_id: str, db: AsyncSession = Depends(get_db), user=Depends(get_current_user)):
     """Development-only simulated payment success (only active when use_mock_payments)."""
-    if not settings.use_mock_payments:
+    if not await mock_payments_enabled(db):
         raise BadRequest("Mock payments are disabled in this environment")
     order = await db.get(Order, order_id)
     if not order:
@@ -102,6 +116,7 @@ async def mock_complete_payment(order_id: str, db: AsyncSession = Depends(get_db
     payment.captured_at = datetime.now(timezone.utc)
     await CheckoutService(db).confirm_payment(order.id)
     await db.flush()
+    await _notify_payment_captured(db, order, payment)
     return {"status": "captured", "order_number": order.order_number, "order_id": order.id, "is_mock": True}
 
 
@@ -141,6 +156,9 @@ async def razorpay_webhook(request: Request, db: AsyncSession = Depends(get_db),
                     payment.status = PaymentStatus.CAPTURED.value
                     payment.captured_at = datetime.now(timezone.utc)
                     await CheckoutService(db).confirm_payment(payment.order_id)
+                    order = await db.get(Order, payment.order_id)
+                    if order:
+                        await _notify_payment_captured(db, order, payment)
                 elif etype == "payment.failed":
                     payment.status = PaymentStatus.FAILED.value
                     payment.error_description = entity.get("error_description")

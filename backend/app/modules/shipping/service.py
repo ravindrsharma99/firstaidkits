@@ -36,6 +36,10 @@ class ShippingService:
 
     async def serviceability(self, pincode: str, weight_grams: int = 500, provider_codes: list[str] | None = None) -> dict:
         origin = await self._default_origin()
+        if provider_codes is None:
+            from app.modules.settings.service import enabled_courier_codes
+
+            provider_codes = await enabled_courier_codes(self.db)
         options = []
         serviceable = False
         cod_available = False
@@ -84,6 +88,11 @@ class ShippingService:
         # Admin-managed free-delivery settings (enabled + threshold) are loaded
         # here so every authoritative quote reflects the current configuration.
         await apply_free_shipping_config(self.db, self.pricing)
+        # Admin-managed courier switches: disabled providers are never quoted.
+        if provider_codes is None:
+            from app.modules.settings.service import enabled_courier_codes
+
+            provider_codes = await enabled_courier_codes(self.db)
         origin = await self._default_origin()
         weight = self.pricing.total_weight_grams(lines)
         candidates: list[QuoteCandidate] = []

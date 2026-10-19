@@ -17,6 +17,12 @@ async def request_corporate_quote(
     user: User | None = Depends(get_optional_user),
 ):
     """Accept a B2B quote request from the corporate page (auth optional)."""
+    from fastapi import HTTPException
+
+    from app.modules.settings.service import is_feature_enabled
+
+    if not await is_feature_enabled(db, "corporate_quotes_enabled"):
+        raise HTTPException(status_code=403, detail="Corporate quote requests are currently disabled.")
     quote = await CorporateQuoteService(db).create(data, user_id=user.id if user else None)
     return CorporateQuoteOut(
         id=quote.id,

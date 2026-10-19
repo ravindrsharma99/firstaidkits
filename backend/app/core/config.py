@@ -66,10 +66,20 @@ class Settings(BaseSettings):
     s3_region: str = "ap-south-1"
 
     # --- Notifications ---
+    # MOCK_NOTIFICATIONS=true (the default) routes every send through the
+    # clearly-labelled MOCK adapters (mock_email / mock_sms) which only log.
+    # Set to false to attempt real delivery — SMTP_* for email, MSG91_* for
+    # SMS. When false and the relevant env vars are missing the app falls
+    # back to the mock adapters with a warning (it never crashes).
+    mock_notifications: bool = True
     smtp_host: str = ""
     smtp_port: int = 587
     smtp_user: str = ""
     smtp_password: str = ""
+    smtp_from: str = ""
+    msg91_sender_id: str = ""
+    msg91_api_key: str = ""
+    msg91_base_url: str = "https://control.msg91.com/api/v5/sms"
     sms_provider_api_key: str = ""
     whatsapp_api_key: str = ""
     notifications_enabled: bool = False

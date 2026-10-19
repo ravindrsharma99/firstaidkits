@@ -10,6 +10,7 @@ from app.modules.orders.router import router as orders_router
 from app.modules.payments.router import router as payments_router
 from app.modules.prescriptions.router import router as prescriptions_router
 from app.modules.reviews.router import router as reviews_router
+from app.modules.settings.router import admin_router as settings_admin_router, public_router as site_router
 from app.modules.shipping.router import router as shipping_router
 from app.modules.users.router import router as users_router
 
@@ -26,4 +27,6 @@ api_router.include_router(payments_router)
 api_router.include_router(shipping_router)
 api_router.include_router(prescriptions_router)
 api_router.include_router(reviews_router)
+api_router.include_router(site_router)
+api_router.include_router(settings_admin_router)
 api_router.include_router(admin_router)

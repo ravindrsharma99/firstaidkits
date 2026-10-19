@@ -16,7 +16,7 @@ from app.models.payment import Payment, Refund
 from app.models.prescription import Prescription
 from app.models.shipping import DeliveryZone
 from app.models.user import User
-from app.models.marketing import BulkQuoteRequest, Coupon
+from app.models.marketing import BulkQuoteRequest, Coupon, Notification
 
 router = APIRouter(prefix="/admin", tags=["admin"])
 
@@ -94,6 +94,14 @@ async def update_order_status(order_id: str, payload: dict, db: AsyncSession = D
         order.awb = payload["awb"]
     db.add(OrderStatusHistory(id=str(uuid4()), order_id=order.id, from_status=prev, to_status=new_status, note=payload.get("note"), actor=staff.email))
     await db.flush()
+    try:
+        from app.modules.notifications.triggers import notify_order_status_changed
+
+        await notify_order_status_changed(db, order, new_status, prev)
+    except Exception:
+        import logging
+
+        logging.getLogger("firstaidpro").exception("order status notification failed safely")
     return {"id": order.id, "status": order.status}
 
 
@@ -182,7 +190,7 @@ async def update_shipping_config(payload: dict, db: AsyncSession = Depends(get_d
     if not changes:
         raise HTTPException(status_code=422, detail="No valid config keys provided (expected free_shipping_enabled / free_shipping_threshold)")
 
-    db.add(AuditLog(id=str(uuid4()), actor_id=admin.id, action="update_shipping_config", entity_type="admin_setting", entity_id=",".join(k for k in payload if k in ("free_shipping_enabled", "free_shipping_threshold")), detail=", ".join(changes)))
+    db.add(AuditLog(id=str(uuid4()), actor_id=admin.id, action="update_shipping_config", entity_type="admin_setting", entity_id="free_shipping_config", detail=", ".join(changes)))
     await db.flush()
 
     # Re-read through the same loader the pricing engine uses, so the response
@@ -224,3 +232,47 @@ async def list_corporate_quotes(
         for q in rows
     ]
     return {"items": items, "total": total, "page": page, "page_size": page_size}
+
+
+@router.get("/notifications")
+async def list_notifications(
+    db: AsyncSession = Depends(get_db),
+    admin: User = Depends(require_admin),
+    status: str | None = None,
+    channel: str | None = None,
+    template: str | None = None,
+    page: int = Query(1, ge=1),
+    page_size: int = Query(50, ge=1, le=200),
+):
+    """Audit trail of transactional notifications (mock sends are labelled)."""
+    stmt = select(Notification).order_by(Notification.created_at.desc())
+    if status:
+        stmt = stmt.where(Notification.status == status)
+    if channel:
+        stmt = stmt.where(Notification.channel == channel)
+    if template:
+        stmt = stmt.where(Notification.template == template)
+    total = (await db.execute(select(func.count()).select_from(stmt.subquery()))).scalar() or 0
+    rows = (await db.execute(stmt.offset((page - 1) * page_size).limit(page_size))).scalars().all()
+    return {
+        "items": [
+            {
+                "id": n.id,
+                "user_id": n.user_id,
+                "channel": n.channel,
+                "template": n.template,
+                "recipient": n.recipient,
+                "subject": n.subject,
+                "status": n.status,
+                "provider": n.provider,
+                "provider_ref": n.provider_ref,
+                "error": n.error,
+                "created_at": n.created_at.isoformat() if n.created_at else None,
+                "sent_at": n.sent_at.isoformat() if n.sent_at else None,
+            }
+            for n in rows
+        ],
+        "total": total,
+        "page": page,
+        "page_size": page_size,
+    }

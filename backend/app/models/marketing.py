@@ -2,6 +2,7 @@ from datetime import datetime
 from decimal import Decimal
 
 from sqlalchemy import (
+    JSON,
     Boolean,
     DateTime,
     ForeignKey,
@@ -14,7 +15,7 @@ from sqlalchemy import (
 from sqlalchemy.orm import Mapped, mapped_column
 
 from app.core.database import Base
-from app.models.base import TimestampMixin, utcnow
+from app.models.base import TimestampMixin, generate_uuid, utcnow
 
 
 class Coupon(Base, TimestampMixin):
@@ -73,16 +74,31 @@ class Banner(Base, TimestampMixin):
 
 
 class Notification(Base, TimestampMixin):
+    """Transactional customer notification (email / sms / whatsapp).
+
+    Rows are written by app.modules.notifications.service.enqueue() and carry
+    the delivery outcome. ``provider`` is the adapter code that handled the
+    send — mock adapters use codes such as ``mock_email``/``mock_sms`` so mock
+    traffic is obvious in the admin audit list.
+    """
+
     __tablename__ = "notifications"
 
-    id: Mapped[str] = mapped_column(String(36), primary_key=True)
+    id: Mapped[str] = mapped_column(String(36), primary_key=True, default=generate_uuid)
     user_id: Mapped[str | None] = mapped_column(ForeignKey("users.id", ondelete="CASCADE"), index=True)
     channel: Mapped[str] = mapped_column(String(20), nullable=False)  # email|sms|whatsapp|inapp
-    template: Mapped[str] = mapped_column(String(80), nullable=False)
+    template: Mapped[str] = mapped_column(String(80), nullable=False, index=True)
     subject: Mapped[str | None] = mapped_column(String(300))
     body: Mapped[str | None] = mapped_column(Text)
     recipient: Mapped[str] = mapped_column(String(255))
     status: Mapped[str] = mapped_column(String(20), default="pending", index=True)
+    # Adapter that handled (or attempted) the send, e.g. mock_email / smtp_email.
+    provider: Mapped[str | None] = mapped_column(String(40))
+    provider_ref: Mapped[str | None] = mapped_column(String(120))
+    # JSON payload the template was rendered from. The DB column is named
+    # "metadata"; the Python attribute is metadata_json because plain
+    # ``metadata`` is reserved on declarative classes.
+    metadata_json: Mapped[dict | None] = mapped_column("metadata", JSON)
     sent_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
     error: Mapped[str | None] = mapped_column(Text)
 

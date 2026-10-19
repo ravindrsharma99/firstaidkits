@@ -26,6 +26,11 @@ async def product_reviews(product_id: str, db: AsyncSession = Depends(get_db), p
 
 @router.post("/product/{product_id}", status_code=201)
 async def create_review(product_id: str, payload: dict, db: AsyncSession = Depends(get_db), user: User = Depends(get_current_user)):
+    from app.core.exceptions import Forbidden
+    from app.modules.settings.service import is_feature_enabled
+
+    if not await is_feature_enabled(db, "reviews_enabled"):
+        raise Forbidden("Product reviews are currently disabled.")
     rating = int(payload.get("rating", 0))
     if rating < 1 or rating > 5:
         raise BadRequest("Rating must be between 1 and 5")

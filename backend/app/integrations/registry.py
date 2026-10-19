@@ -51,5 +51,7 @@ def get_adapter(code: str) -> CourierAdapter:
 
 
 def get_active_adapters(codes: list[str] | None = None) -> list[CourierAdapter]:
-    codes = codes or list(_MOCK.keys())
+    # None means "no explicit restriction" (every registered provider);
+    # an explicit empty list means the admin has disabled every provider.
+    codes = list(_MOCK.keys()) if codes is None else codes
     return [get_adapter(c) for c in codes]

@@ -13,6 +13,7 @@ discounts, taxes, and the ShippingPricingService shipping charge.
 
 from __future__ import annotations
 
+import logging
 from datetime import datetime, timedelta, timezone
 from decimal import Decimal, ROUND_HALF_UP
 from uuid import uuid4
@@ -97,6 +98,18 @@ class CheckoutService:
 
         ``cart_items`` is a list of ORM CartItem (with .product loaded).
         """
+        # Admin feature switches (maintenance, guest checkout, COD) are enforced
+        # here so the storefront cannot bypass them client-side.
+        from app.modules.settings.service import get_flags
+
+        flags = await get_flags(self.db)
+        if flags.get("maintenance_mode"):
+            raise BadRequest("The store is briefly in maintenance mode. Please try again shortly.")
+        if user_id is None and not flags.get("guest_checkout", True):
+            raise BadRequest("Please sign in to complete your order.")
+        if payment_method == "cod" and not flags.get("cod_enabled", True):
+            raise BadRequest("Cash on Delivery is currently unavailable. Please choose an online payment method.")
+
         address = await self._resolve_address(address_id, address_in)
 
         # --- Build priced lines + validate stock + prescription flag -------
@@ -235,10 +248,29 @@ class CheckoutService:
             )
             await self.db.flush()
 
+        # Transactional notification (mock adapters by default). Two layers of
+        # protection ensure a notification problem can never fail the order:
+        # the trigger itself is try/except-wrapped and so is this call.
+        try:
+            from app.modules.notifications.triggers import notify_order_confirmed
+
+            await notify_order_confirmed(
+                self.db,
+                order,
+                payment_method=payment_method,
+                items_count=sum(i.quantity for i in cart_items),
+            )
+        except Exception:
+            logging.getLogger("firstaidpro").exception("order_confirmed notification failed safely")
+
         return order
 
     async def confirm_payment(self, order_id: str) -> Order:
-        order = await self.db.get(Order, order_id)
+        # Eagerly load status_history: _advance() appends to it, and a lazy load
+        # in async SQLAlchemy would raise MissingGreenlet.
+        order = (
+            await self.db.execute(select(Order).options(selectinload(Order.status_history)).where(Order.id == order_id))
+        ).scalars().first()
         if not order:
             raise NotFound("Order not found")
         # Consume reservations + decrement stock.
