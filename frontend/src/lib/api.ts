@@ -8,8 +8,12 @@ import type {
   Address,
   AdminBanner,
   AdminBannerInput,
+  AdminCancelOrderInput,
+  AdminCancelOrderResult,
   AdminCategory,
   AdminCategoryInput,
+  AdminCreateRefundInput,
+  AdminCreateRefundResult,
   AdminCorporateQuote,
   AdminCorporateQuotesPage,
   AdminCoupon,
@@ -20,9 +24,12 @@ import type {
   AdminDashboard,
   AdminDeliveryZone,
   AdminFeatureFlag,
+  AdminInvoice,
+  AdminInvoiceSettings,
   AdminLowStockItem,
   AdminNotification,
   AdminNotificationsPage,
+  AdminOrderDetail,
   AdminOrdersPage,
   AdminPaymentsConfig,
   AdminPaymentsUpdate,
@@ -31,8 +38,12 @@ import type {
   AdminProductInput,
   AdminProductRow,
   AdminProductStatus,
+  AdminRefundsResponse,
   AdminReviewModeration,
   AdminReviewsPage,
+  AdminShipment,
+  AdminShipmentCreateResult,
+  AdminTrackingRefreshResult,
   AdminUserDetail,
   AdminUserRow,
   AdminUsersPage,
@@ -98,6 +109,24 @@ async function request<T>(path: string, opts: RequestInit = {}): Promise<T> {
   }
   if (res.status === 204) return undefined as T;
   return res.json();
+}
+
+/** Raw-text counterpart of {@link request} — used for server-rendered HTML
+ *  documents that still require the admin Bearer token. */
+async function requestText(path: string): Promise<string> {
+  const headers: Record<string, string> = { "X-Guest-Token": guestToken() };
+  const token = getToken();
+  if (token) headers["Authorization"] = `Bearer ${token}`;
+  const res = await fetch(`${BASE}${path}`, { headers, credentials: "include" });
+  if (!res.ok) {
+    let detail = res.statusText;
+    try {
+      const body = await res.json();
+      detail = body.detail || detail;
+    } catch {}
+    throw new ApiError(res.status, detail);
+  }
+  return res.text();
 }
 
 export class ApiError extends Error {
@@ -203,6 +232,48 @@ export const api = {
     request<{ id: string; status: string }>(`/admin/orders/${order_id}/status`, {
       method: "POST",
       body: JSON.stringify(data),
+    }),
+  adminOrderDetail: (order_id: string) => request<AdminOrderDetail>(`/admin/orders/${order_id}`),
+
+  // admin — fulfilment (shipments, pickups, tracking, cancellation)
+  adminCreateShipment: (order_id: string, data: { provider_code?: string; is_return?: boolean } = {}) =>
+    request<AdminShipmentCreateResult>(`/admin/orders/${order_id}/shipments`, {
+      method: "POST",
+      body: JSON.stringify(data),
+    }),
+  adminShipments: (order_id: string) => request<AdminShipment[]>(`/admin/orders/${order_id}/shipments`),
+  adminSchedulePickup: (shipment_id: string) =>
+    request<AdminShipment>(`/admin/shipments/${shipment_id}/pickup`, { method: "POST" }),
+  adminRefreshTracking: (shipment_id: string) =>
+    request<AdminTrackingRefreshResult>(`/admin/shipments/${shipment_id}/refresh-tracking`, { method: "POST" }),
+  adminRegenerateLabel: (shipment_id: string) =>
+    request<AdminShipment>(`/admin/shipments/${shipment_id}/label`, { method: "POST" }),
+  adminCancelShipment: (shipment_id: string) =>
+    request<AdminShipment>(`/admin/shipments/${shipment_id}/cancel`, { method: "POST" }),
+
+  // admin — cancellations + refunds
+  adminCancelOrder: (order_id: string, data: AdminCancelOrderInput) =>
+    request<AdminCancelOrderResult>(`/admin/orders/${order_id}/cancel`, {
+      method: "POST",
+      body: JSON.stringify(data),
+    }),
+  adminRefunds: (order_id: string) => request<AdminRefundsResponse>(`/admin/orders/${order_id}/refunds`),
+  adminCreateRefund: (order_id: string, data: AdminCreateRefundInput) =>
+    request<AdminCreateRefundResult>(`/admin/orders/${order_id}/refunds`, {
+      method: "POST",
+      body: JSON.stringify(data),
+    }),
+
+  // admin — GST invoices + invoice settings
+  adminInvoice: (order_id: string) => request<AdminInvoice>(`/admin/orders/${order_id}/invoice`),
+  /** The .html document needs the Bearer header, so fetch it as text instead of
+   *  navigating to the URL (a plain link would 401). */
+  adminInvoiceHtml: (order_id: string) => requestText(`/admin/orders/${order_id}/invoice.html`),
+  adminInvoiceSettings: () => request<AdminInvoiceSettings>("/admin/invoice-settings"),
+  adminUpdateInvoiceSettings: (values: Record<string, string>) =>
+    request<AdminInvoiceSettings>("/admin/invoice-settings", {
+      method: "PUT",
+      body: JSON.stringify({ values }),
     }),
 
   // admin — inventory

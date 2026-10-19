@@ -190,6 +190,303 @@ export interface AdminOrdersPage {
   page_size: number;
 }
 
+// ---------------------------------------------------------------------------
+// Admin order workspace: detail, fulfilment, refunds, GST invoice
+// ---------------------------------------------------------------------------
+
+export interface AdminOrderDetailOrder {
+  id: string;
+  order_number: string;
+  status: string;
+  delivery_method: string;
+  is_cod: boolean;
+  subtotal: string;
+  discount_amount: string;
+  shipping_charge: string;
+  cod_fee: string;
+  tax_amount: string;
+  total: string;
+  courier_cost: string | null;
+  merchant_subsidy: string | null;
+  coupon_code: string | null;
+  prescription_required: boolean;
+  is_corporate: boolean;
+  po_reference: string | null;
+  courier_provider: string | null;
+  awb: string | null;
+  estimated_delivery: string | null;
+  delivered_at: string | null;
+  created_at: string | null;
+  updated_at: string | null;
+  invoice_number: string | null;
+  invoiced_at: string | null;
+}
+
+export interface AdminOrderCustomer {
+  id: string | null;
+  email: string | null;
+  full_name: string | null;
+  phone: string | null;
+  gstin: string | null;
+}
+
+export interface AdminOrderAddress {
+  full_name?: string | null;
+  phone?: string | null;
+  line1?: string | null;
+  line2?: string | null;
+  city?: string | null;
+  state?: string | null;
+  pincode?: string | null;
+}
+
+export interface AdminOrderItem {
+  id: string;
+  product_id: string | null;
+  product_name: string;
+  sku: string;
+  quantity: number;
+  unit_price: string;
+  gst_rate: string;
+  line_total: string;
+  requires_prescription: boolean;
+}
+
+export interface AdminOrderPayment {
+  id: string;
+  provider: string;
+  provider_payment_id: string | null;
+  amount: string;
+  status: string;
+  method: string | null;
+  captured_at: string | null;
+  is_mock: boolean;
+}
+
+export interface AdminOrderRefund {
+  id: string;
+  amount: string;
+  reason: string | null;
+  status: string;
+  provider: string | null;
+  provider_refund_id: string | null;
+  is_mock: boolean;
+  processed_at: string | null;
+  created_at: string | null;
+}
+
+export interface AdminOrderMoney {
+  paid: string;
+  refunded: string;
+  refundable: string;
+  outstanding: string;
+}
+
+export interface AdminShipmentTrackingEvent {
+  status: string;
+  description: string | null;
+  location: string | null;
+  occurred_at: string | null;
+  raw_status: string | null;
+}
+
+export interface AdminShipment {
+  id: string;
+  order_id?: string;
+  provider_code: string;
+  courier_name: string | null;
+  awb: string | null;
+  status: string;
+  label_url: string | null;
+  pickup_scheduled_at: string | null;
+  is_return: boolean;
+  is_mock: boolean;
+  created_at: string | null;
+  tracking_events?: AdminShipmentTrackingEvent[];
+}
+
+export interface AdminStatusHistoryEntry {
+  from_status: string | null;
+  to_status: string;
+  note: string | null;
+  actor: string | null;
+  created_at: string | null;
+}
+
+export interface AdminOrderAllowedActions {
+  can_ship: boolean;
+  can_cancel: boolean;
+  can_refund: boolean;
+  can_schedule_pickup: boolean;
+  courier_mock_mode: boolean;
+}
+
+export interface AdminOrderDetail {
+  order: AdminOrderDetailOrder;
+  customer: AdminOrderCustomer;
+  address: AdminOrderAddress;
+  items: AdminOrderItem[];
+  payments: AdminOrderPayment[];
+  refunds: AdminOrderRefund[];
+  money: AdminOrderMoney;
+  shipments: AdminShipment[];
+  status_history: AdminStatusHistoryEntry[];
+  allowed_actions: AdminOrderAllowedActions;
+}
+
+export interface AdminShipmentCreateResult {
+  shipment: AdminShipment;
+  order_status: string;
+  order_awb: string | null;
+  is_mock: boolean;
+}
+
+export interface AdminTrackingRefreshResult {
+  added: number;
+  events: number;
+  shipment_status?: string;
+  order_status?: string;
+}
+
+export interface AdminRefundSummary {
+  paid: string;
+  refunded: string;
+  refundable: string;
+}
+
+export interface AdminRefundsResponse {
+  items: AdminOrderRefund[];
+  summary: AdminRefundSummary;
+}
+
+export interface AdminCreateRefundInput {
+  amount?: string;
+  reason?: string;
+  manual?: boolean;
+}
+
+export interface AdminCreateRefundResult {
+  id: string;
+  amount: string;
+  status: string;
+  provider: string | null;
+  provider_refund_id: string | null;
+  is_mock: boolean;
+  processed_at: string | null;
+  summary: AdminRefundSummary;
+}
+
+export interface AdminCancelOrderInput {
+  reason: string;
+  restock?: boolean;
+  refund?: boolean;
+  manual_refund?: boolean;
+}
+
+export interface AdminCancelOrderRefund {
+  id: string;
+  amount: string;
+  status: string;
+  provider: string | null;
+  is_mock: boolean;
+}
+
+export interface AdminCancelOrderResult {
+  status: string;
+  order_number: string;
+  released: number;
+  restocked: number;
+  refund: AdminCancelOrderRefund | null;
+}
+
+// ---------------------------------------------------------------------------
+// GST invoice + invoice settings
+// ---------------------------------------------------------------------------
+
+export interface AdminInvoiceSeller {
+  name: string | null;
+  address: string | null;
+  gstin: string | null;
+  pan: string | null;
+  state: string | null;
+  email: string | null;
+  phone: string | null;
+}
+
+export interface AdminInvoiceBuyer {
+  name: string | null;
+  line1: string | null;
+  line2: string | null;
+  city: string | null;
+  state: string | null;
+  pincode: string | null;
+  phone: string | null;
+  email: string | null;
+  gstin: string | null;
+}
+
+export interface AdminInvoiceItem {
+  description: string;
+  sku: string;
+  hsn_code: string;
+  quantity: number;
+  unit_price: string;
+  gross_amount: string;
+  taxable_value: string;
+  gst_rate: string;
+  cgst: string;
+  sgst: string;
+  igst: string;
+  line_total: string;
+}
+
+export interface AdminInvoiceTotals {
+  gross: string;
+  discount: string;
+  coupon_code: string | null;
+  taxable_value: string;
+  cgst: string;
+  sgst: string;
+  igst: string;
+  total_tax: string;
+  shipping: string;
+  cod_fee: string;
+  round_off: string;
+  grand_total: string;
+}
+
+export interface AdminInvoice {
+  invoice_number: string;
+  invoice_date: string;
+  order_id: string;
+  order_number: string;
+  order_date: string | null;
+  place_of_supply: string | null;
+  is_inter_state: boolean;
+  seller: AdminInvoiceSeller;
+  buyer: AdminInvoiceBuyer;
+  items: AdminInvoiceItem[];
+  totals: AdminInvoiceTotals;
+  amount_in_words: string;
+  terms: string | null;
+  payment: { is_cod: boolean; status: string };
+}
+
+export interface AdminInvoiceSettingField {
+  key: string;
+  label: string;
+  default: string;
+  multiline: boolean;
+  /** Environment variable used as the fallback when no DB value is set. */
+  env: string;
+  value: string;
+}
+
+export interface AdminInvoiceSettings {
+  fields: AdminInvoiceSettingField[];
+  values: Record<string, string>;
+}
+
 export interface ShippingZone {
   id: string;
   name: string;
@@ -362,6 +659,8 @@ export interface AdminProductRow {
   name: string;
   slug: string;
   sku: string;
+  /** HSN classification (4–8 digits) printed on GST invoices. */
+  hsn_code: string | null;
   brand: string | null;
   category_id: string | null;
   category_name: string | null;
@@ -415,6 +714,7 @@ export interface AdminProductInput {
   category_id?: string | null;
   slug?: string;
   sku?: string;
+  hsn_code?: string | null;
   description?: string | null;
   brand?: string | null;
   price?: string;

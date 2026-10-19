@@ -71,6 +71,7 @@ interface ProductFormState {
   name: string;
   category_id: string;
   brand: string;
+  hsn_code: string;
   description: string;
   price: string;
   mrp: string;
@@ -93,6 +94,7 @@ const EMPTY_FORM: ProductFormState = {
   name: "",
   category_id: "",
   brand: "",
+  hsn_code: "",
   description: "",
   price: "",
   mrp: "",
@@ -116,6 +118,7 @@ function detailToForm(p: AdminProductDetail): ProductFormState {
     name: p.name,
     category_id: p.category_id ?? "",
     brand: p.brand ?? "",
+    hsn_code: p.hsn_code ?? "",
     description: p.description ?? "",
     price: p.price,
     mrp: p.mrp,
@@ -257,6 +260,11 @@ export default function AdminProductsPage() {
       setFormError("MRP must be a number.");
       return null;
     }
+    const hsnCode = form.hsn_code.trim();
+    if (hsnCode !== "" && !/^\d{4,8}$/.test(hsnCode)) {
+      setFormError("HSN code must be 4–8 digits.");
+      return null;
+    }
 
     // Manifest rows: any row with content must have a name and qty >= 1.
     const contents: { qty: number; name: string }[] = [];
@@ -295,6 +303,7 @@ export default function AdminProductsPage() {
       name,
       category_id: form.category_id || null,
       brand: form.brand.trim() || null,
+      hsn_code: hsnCode || null,
       description: form.description.trim() || null,
       price: form.price.trim() || "0.00",
       mrp: form.mrp.trim() || undefined,
@@ -542,7 +551,10 @@ export default function AdminProductsPage() {
                           <tr key={row.id} className="border-b last:border-b-0 align-top hover:bg-muted/20">
                             <td className="px-4 py-3">
                               <p className="font-medium">{row.name}</p>
-                              <p className="font-mono text-[11px] text-muted-foreground">{row.sku}</p>
+                              <p className="font-mono text-[11px] text-muted-foreground">
+                                {row.sku}
+                                {row.hsn_code && <span className="ml-2">HSN {row.hsn_code}</span>}
+                              </p>
                               {row.brand && <p className="text-[11px] text-muted-foreground">{row.brand}</p>}
                             </td>
                             <td className="px-4 py-3 text-muted-foreground">{row.category_name ?? "—"}</td>
@@ -708,6 +720,23 @@ export default function AdminProductsPage() {
                     value={form.gst_rate}
                     onChange={(e) => setField("gst_rate", e.target.value)}
                   />
+                </div>
+                <div>
+                  <label htmlFor="pf-hsn" className={labelClass}>
+                    HSN code
+                  </label>
+                  <Input
+                    id="pf-hsn"
+                    inputMode="numeric"
+                    maxLength={8}
+                    value={form.hsn_code}
+                    onChange={(e) => setField("hsn_code", e.target.value)}
+                    placeholder="4–8 digits (for GST invoices)"
+                    aria-describedby="pf-hsn-hint"
+                  />
+                  <p id="pf-hsn-hint" className="mt-1 text-[11px] text-muted-foreground">
+                    Optional. Printed on GST invoices.
+                  </p>
                 </div>
                 <div>
                   <label htmlFor="pf-weight" className={labelClass}>

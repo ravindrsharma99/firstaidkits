@@ -1,8 +1,9 @@
 "use client";
 
 import { useState } from "react";
+import Link from "next/link";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
-import { ChevronLeft, ChevronRight, ClipboardList, Loader2 } from "lucide-react";
+import { ArrowRight, ChevronLeft, ChevronRight, ClipboardList, Loader2 } from "lucide-react";
 import { api, ApiError } from "@/lib/api";
 import { formatINR } from "@/lib/utils";
 import { useToast } from "@/components/toast";
@@ -139,13 +140,19 @@ export default function AdminOrdersPage() {
                   <th className="px-4 py-3">Tracking</th>
                   <th className="px-4 py-3">Status</th>
                   <th className="px-4 py-3">Update</th>
+                  <th className="px-4 py-3 text-right">Manage</th>
                 </tr>
               </thead>
               <tbody>
                 {data.items.map((o) => (
                   <tr key={o.id} className="border-b last:border-b-0 hover:bg-muted/20">
                     <td className="px-4 py-3">
-                      <p className="font-medium">{o.order_number}</p>
+                      <Link
+                        href={`/admin/orders/${o.id}`}
+                        className="font-medium text-brand-700 underline-offset-4 hover:underline"
+                      >
+                        {o.order_number}
+                      </Link>
                       <p className="font-mono text-[11px] text-muted-foreground">{o.id.slice(0, 8)}…</p>
                     </td>
                     <td className="whitespace-nowrap px-4 py-3 text-muted-foreground">
@@ -193,6 +200,13 @@ export default function AdminOrdersPage() {
                         </select>
                         {updatingId === o.id && <Loader2 className="h-4 w-4 animate-spin text-brand-600" />}
                       </div>
+                    </td>
+                    <td className="px-4 py-3 text-right">
+                      <Button asChild variant="ghost" size="sm">
+                        <Link href={`/admin/orders/${o.id}`} aria-label={`Manage order ${o.order_number}`}>
+                          Manage <ArrowRight className="h-4 w-4" />
+                        </Link>
+                      </Button>
                     </td>
                   </tr>
                 ))}

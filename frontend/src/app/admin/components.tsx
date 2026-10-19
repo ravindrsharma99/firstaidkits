@@ -35,6 +35,16 @@ const STATUS_VARIANT: Record<string, BadgeVariant> = {
   return_requested: "warning",
   returned: "secondary",
   cancelled: "destructive",
+  // payments
+  captured: "success",
+  partially_refunded: "warning",
+  refunded: "secondary",
+  failed: "destructive",
+  // shipments / refunds
+  created: "info",
+  pickup_scheduled: "secondary",
+  processed: "success",
+  succeeded: "success",
   // prescriptions
   pending: "warning",
   approved: "success",
