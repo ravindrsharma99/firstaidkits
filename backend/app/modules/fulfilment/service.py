@@ -181,9 +181,17 @@ class FulfilmentService:
                 f"(AWB {existing.awb or 'pending'})."
             )
 
-        code = provider_code or order.courier_provider or active[0]
-        if provider_code and provider_code not in active:
-            raise BadRequest(f"{provider_code} is switched off in Admin → Delivery.")
+        if provider_code:
+            if provider_code not in active:
+                raise BadRequest(
+                    f"{provider_code} is switched off in Admin → Delivery. Enable it or pick another courier."
+                )
+            code = provider_code
+        elif order.courier_provider in active:
+            code = order.courier_provider
+        else:
+            # The originally quoted courier was switched off — use the first live one.
+            code = active[0]
 
         is_cod = bool(order.cod_fee and order.cod_fee > 0)
         address = json.loads(order.address_snapshot or "{}")

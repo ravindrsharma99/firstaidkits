@@ -107,35 +107,14 @@ def amount_in_words(amount: Decimal) -> str:
     return f"{words} Only"
 
 
-# ------------------------------------------------------------------ invoice
-async def build_invoice(db: AsyncSession, order: Order) -> dict:
-    seller = await invoice_settings(db)
-    number, invoiced_at = await ensure_invoice_number(db, order, seller)
 
-    address = json.loads(order.address_snapshot or "{}")
-    buyer_gstin = None
-    buyer_email = order.guest_email
-    buyer_name = address.get("full_name")
-    if order.user_id:
-        from app.models.user import User
+def compute_tax_lines(order, *, inter_state: bool, hsn: dict[str, str | None] | None = None) -> dict:
+    """Per-line taxable value + GST split for an order (prices are inclusive).
 
-        user = await db.get(User, order.user_id)
-        if user:
-            buyer_email = buyer_email or user.email
-            buyer_name = buyer_name or user.full_name
-        corporate = (
-            await db.execute(select(CorporateAccount).where(CorporateAccount.user_id == order.user_id))
-        ).scalars().first()
-        if corporate:
-            buyer_gstin = corporate.gstin
-
-    inter_state = (seller.get("seller_state") or "").strip().lower() != (address.get("state") or "").strip().lower()
-
-    product_ids = [item.product_id for item in order.items if item.product_id]
-    hsn: dict[str, str | None] = {}
-    if product_ids:
-        hsn = dict((await db.execute(select(Product.id, Product.hsn_code).where(Product.id.in_(product_ids)))).all())
-
+    Invoice discount is spread proportionally across lines, so the invoice and
+    the GST report always reconcile with the order's net subtotal.
+    """
+    hsn = hsn or {}
     subtotal = _q(order.subtotal)
     discount = _q(order.discount_amount)
     net_subtotal = subtotal - discount
@@ -182,9 +161,58 @@ async def build_invoice(db: AsyncSession, order: Order) -> dict:
             }
         )
 
+    return {
+        "items": items,
+        "taxable_total": _q(taxable_total),
+        "cgst_total": _q(cgst_total),
+        "sgst_total": _q(sgst_total),
+        "igst_total": _q(igst_total),
+        "tax_total": _q(cgst_total + sgst_total + igst_total),
+    }
+
+
+
+# ------------------------------------------------------------------ invoice
+async def build_invoice(db: AsyncSession, order: Order) -> dict:
+    seller = await invoice_settings(db)
+    number, invoiced_at = await ensure_invoice_number(db, order, seller)
+
+    address = json.loads(order.address_snapshot or "{}")
+    buyer_gstin = None
+    buyer_email = order.guest_email
+    buyer_name = address.get("full_name")
+    if order.user_id:
+        from app.models.user import User
+
+        user = await db.get(User, order.user_id)
+        if user:
+            buyer_email = buyer_email or user.email
+            buyer_name = buyer_name or user.full_name
+        corporate = (
+            await db.execute(select(CorporateAccount).where(CorporateAccount.user_id == order.user_id))
+        ).scalars().first()
+        if corporate:
+            buyer_gstin = corporate.gstin
+
+    inter_state = (seller.get("seller_state") or "").strip().lower() != (address.get("state") or "").strip().lower()
+
+    product_ids = [item.product_id for item in order.items if item.product_id]
+    hsn: dict[str, str | None] = {}
+    if product_ids:
+        hsn = dict((await db.execute(select(Product.id, Product.hsn_code).where(Product.id.in_(product_ids)))).all())
+
+    subtotal = _q(order.subtotal)
+    discount = _q(order.discount_amount)
+    breakup = compute_tax_lines(order, inter_state=inter_state, hsn=hsn)
+    items = breakup["items"]
+    taxable_total = breakup["taxable_total"]
+    cgst_total = breakup["cgst_total"]
+    sgst_total = breakup["sgst_total"]
+    igst_total = breakup["igst_total"]
+
     shipping = _q(order.shipping_charge)
     cod_fee = _q(order.cod_fee)
-    tax_total = _q(cgst_total + sgst_total + igst_total)
+    tax_total = breakup["tax_total"]
     computed = _q(taxable_total + tax_total + shipping + cod_fee)
     grand_total = _q(order.total)
     round_off = _q(grand_total - computed)

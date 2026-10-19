@@ -2,6 +2,7 @@
 
 import re
 import uuid
+from datetime import datetime, timezone
 from decimal import Decimal
 
 from httpx import AsyncClient
@@ -159,6 +160,35 @@ class TestShipments:
         cancelled = await client.post(f"/api/v1/admin/shipments/{shipment_id}/cancel", headers=admin)
         assert cancelled.status_code == 200, cancelled.text
         assert cancelled.json()["status"] == "cancelled"
+
+    async def test_disabled_quoted_courier_falls_back(self, client: AsyncClient):
+        admin = await _admin_headers()
+        product_id = await _seed_product()
+        order, customer = await _place_order(client, product_id, payment="cod", tag="fallback")
+        await client.post(f"/api/v1/payments/mock/complete?order_id={order['id']}", headers=customer)
+
+        detail = (await client.get(f"/api/v1/admin/orders/{order['id']}", headers=admin)).json()
+        quoted = detail["order"]["courier_provider"]
+        assert quoted
+
+        try:
+            disabled = await client.put(f"/api/v1/admin/couriers/{quoted}", json={"enabled": False}, headers=admin)
+            assert disabled.status_code == 200
+
+            explicit = await client.post(
+                f"/api/v1/admin/orders/{order['id']}/shipments",
+                json={"provider_code": quoted},
+                headers=admin,
+            )
+            assert explicit.status_code == 400
+            assert "switched off" in explicit.json()["detail"].lower()
+
+            # Without an explicit courier the service picks an enabled provider.
+            fallback = await client.post(f"/api/v1/admin/orders/{order['id']}/shipments", json={}, headers=admin)
+            assert fallback.status_code == 201, fallback.text
+            assert fallback.json()["shipment"]["provider_code"] != quoted or quoted == "inhouse"
+        finally:
+            await client.put(f"/api/v1/admin/couriers/{quoted}", json={"enabled": True}, headers=admin)
 
     async def test_disabled_couriers_block_shipments(self, client: AsyncClient):
         admin = await _admin_headers()
@@ -416,3 +446,51 @@ class TestFulfilmentGuards:
         admin = await _admin_headers()
         resp = await client.post(f"/api/v1/admin/orders/{uuid.uuid4()}/shipments", json={}, headers=admin)
         assert resp.status_code == 404
+
+
+class TestReports:
+    async def test_sales_report_reconciles(self, client: AsyncClient):
+        admin = await _admin_headers()
+        product_id = await _seed_product()
+        order, customer = await _place_order(client, product_id, payment="upi", tag="report", quantity=2)
+        await client.post(f"/api/v1/payments/mock/complete?order_id={order['id']}", headers=customer)
+
+        report = await client.get("/api/v1/admin/reports/sales", params={"days": 30}, headers=admin)
+        assert report.status_code == 200, report.text
+        body = report.json()
+
+        assert Decimal(body["totals"]["revenue"]) >= Decimal(order["total"])
+        today = datetime.now(timezone.utc).date().isoformat()
+        bucket = next(row for row in body["daily"] if row["date"] == today)
+        assert Decimal(bucket["revenue"]) >= Decimal(order["total"])
+        assert body["by_payment_method"] and all(row["orders"] >= 1 for row in body["by_payment_method"])
+        assert body["top_products"] and all(row["units"] >= 1 for row in body["top_products"])
+        assert Decimal(body["totals"]["net_revenue"]) <= Decimal(body["totals"]["revenue"])
+        assert body["totals"]["units"] >= 2
+
+    async def test_gst_report_matches_invoice(self, client: AsyncClient):
+        admin = await _admin_headers()
+        product_id = await _seed_product()
+        order, customer = await _place_order(client, product_id, payment="upi", tag="gstrep")
+        await client.post(f"/api/v1/payments/mock/complete?order_id={order['id']}", headers=customer)
+
+        invoice = (await client.get(f"/api/v1/admin/orders/{order['id']}/invoice", headers=admin)).json()
+        month = invoice["invoice_date"][:7]
+
+        report = await client.get("/api/v1/admin/reports/gst", params={"month": month}, headers=admin)
+        assert report.status_code == 200, report.text
+        body = report.json()
+        assert body["month"] == month
+        assert Decimal(body["totals"]["tax"]) >= Decimal(invoice["totals"]["total_tax"])
+        assert Decimal(body["totals"]["taxable_value"]) >= Decimal(invoice["totals"]["taxable_value"])
+        rate = next((row for row in body["by_rate"] if row["rate"] == "12.00"), None)
+        assert rate is not None
+        assert Decimal(rate["cgst"]) + Decimal(rate["sgst"]) + Decimal(rate["igst"]) == Decimal(rate["tax"])
+        assert body["orders"] >= 1
+
+    async def test_bad_month_and_auth(self, client: AsyncClient):
+        admin = await _admin_headers()
+        bad = await client.get("/api/v1/admin/reports/gst", params={"month": "2026-13"}, headers=admin)
+        assert bad.status_code == 422
+        assert (await client.get("/api/v1/admin/reports/sales")).status_code == 401
+        assert (await client.get("/api/v1/admin/reports/gst")).status_code == 401

@@ -107,6 +107,7 @@ provisioned.
 | `/admin/orders/{id}` | Full order detail: payments, refunds, shipments + tracking, timeline, allowed actions |
 | `/admin/orders/{id}` (actions) | **Book shipments** (per courier, AWB + label), schedule pickup, refresh tracking, cancel shipment, cancel order with restock, **issue refunds**, open the **GST tax invoice** |
 | `/admin/invoice-settings` | Seller legal name, address, GSTIN/PAN, place of supply, invoice number prefix and terms |
+| `/admin/reports/*` | Sales (daily series, AOV, payment mix, top products/coupons, refunds) and GST summary (per rate, CGST/SGST vs IGST) |
 
 Catalogue writes are validated server-side and audit-logged: duplicate slugs/SKUs are
 rejected, a kit manifest must add up to the item count advertised in the product name
@@ -145,6 +146,9 @@ Public consumers read `GET /api/v1/site/config`; admins read/write
   default); COD/bank-transfer refunds use `manual: true` and need no gateway
   payment. Payment status moves to `partially_refunded` / `refunded`;
   over-refunding is rejected, and the customer gets the refund notification.
+- **Reports**: `GET /api/v1/admin/reports/sales?days=30` and
+  `GET /api/v1/admin/reports/gst?month=YYYY-MM` reconcile against the same
+  tax math used by invoices.
 - **Invoices** are GST tax invoices with per-line taxable value, CGST/SGST or
   IGST (based on supplier vs buyer state), round-off, amount in words, and a
   sequential number per financial year (`FAP/2026-27/00001`) allocated once
@@ -178,5 +182,5 @@ Public consumers read `GET /api/v1/site/config`; admins read/write
 ## ✅ Tests
 
 ```bash
-cd backend && ./.venv/bin/python -m pytest tests/ -q   # 144 passing
+cd backend && ./.venv/bin/python -m pytest tests/ -q   # 148 passing
 ```

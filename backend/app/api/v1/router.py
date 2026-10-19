@@ -12,6 +12,7 @@ from app.modules.marketing.router import router as corporate_router
 from app.modules.orders.router import router as orders_router
 from app.modules.payments.router import router as payments_router
 from app.modules.prescriptions.router import router as prescriptions_router
+from app.modules.reports.router import router as reports_router
 from app.modules.reviews.admin_router import router as reviews_admin_router
 from app.modules.reviews.router import router as reviews_router
 from app.modules.settings.router import admin_router as settings_admin_router, public_router as site_router
@@ -42,3 +43,4 @@ api_router.include_router(catalog_admin_router)
 api_router.include_router(marketing_admin_router)
 api_router.include_router(users_admin_router)
 api_router.include_router(reviews_admin_router)
+api_router.include_router(reports_router)
