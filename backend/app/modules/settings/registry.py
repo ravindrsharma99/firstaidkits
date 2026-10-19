@@ -98,3 +98,24 @@ COURIERS: list[dict] = [
 
 COURIER_ENABLED_PREFIX = "couriers."
 COURIER_MOCK_MODE_KEY = "couriers.mock_mode"
+
+# --------------------------------------------------------------- invoicing
+# Printed on the GST tax invoice. Values are admin-managed; the env var is only
+# a fallback so a fresh deployment can be configured without touching the DB.
+INVOICE_SETTINGS_PREFIX = "invoice."
+
+INVOICE_SETTINGS: list[dict] = [
+    {"key": "number_prefix", "label": "Invoice number prefix", "default": "FAP", "env": "INVOICE_NUMBER_PREFIX", "multiline": False},
+    {"key": "seller_name", "label": "Legal business name", "default": "FirstAid Pro Retail Private Limited", "env": "INVOICE_SELLER_NAME", "multiline": False},
+    {"key": "seller_address", "label": "Registered address", "default": "Bengaluru, Karnataka, India", "env": "INVOICE_SELLER_ADDRESS", "multiline": True},
+    {"key": "seller_gstin", "label": "GSTIN", "default": "", "env": "INVOICE_SELLER_GSTIN", "multiline": False},
+    {"key": "seller_pan", "label": "PAN", "default": "", "env": "INVOICE_SELLER_PAN", "multiline": False},
+    {"key": "seller_state", "label": "Supplier state (place of supply)", "default": "Karnataka", "env": "INVOICE_SELLER_STATE", "multiline": False},
+    {"key": "seller_email", "label": "Billing email", "default": "billing@firstaidpro.in", "env": "INVOICE_SELLER_EMAIL", "multiline": False},
+    {"key": "seller_phone", "label": "Billing phone", "default": "", "env": "INVOICE_SELLER_PHONE", "multiline": False},
+    {"key": "terms", "label": "Invoice terms", "default": "Goods once sold will not be taken back except under the returns policy.", "env": "INVOICE_TERMS", "multiline": True},
+]
+
+INVOICE_SETTINGS_KEYS = [item["key"] for item in INVOICE_SETTINGS]
+INVOICE_SETTINGS_DEFAULTS = {item["key"]: item["default"] for item in INVOICE_SETTINGS}
+

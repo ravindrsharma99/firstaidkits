@@ -104,6 +104,9 @@ provisioned.
 | `/admin/payments` | Payment gateway enable/disable, active gateway, **mock/live mode**, COD status |
 | `/admin/settings` | **Feature flags** (on/off): COD, guest checkout, reviews, corporate quotes, prescriptions, kit builder, maintenance mode |
 | `/admin/notifications` | Transactional notification audit trail (mock sends labelled) |
+| `/admin/orders/{id}` | Full order detail: payments, refunds, shipments + tracking, timeline, allowed actions |
+| `/admin/orders/{id}` (actions) | **Book shipments** (per courier, AWB + label), schedule pickup, refresh tracking, cancel shipment, cancel order with restock, **issue refunds**, open the **GST tax invoice** |
+| `/admin/invoice-settings` | Seller legal name, address, GSTIN/PAN, place of supply, invoice number prefix and terms |
 
 Catalogue writes are validated server-side and audit-logged: duplicate slugs/SKUs are
 rejected, a kit manifest must add up to the item count advertised in the product name
@@ -123,8 +126,30 @@ Feature flags are stored in `AdminSetting` and applied immediately:
 
 Public consumers read `GET /api/v1/site/config`; admins read/write
 `/api/v1/admin/feature-flags`, `/api/v1/admin/payments/config`,
-`/api/v1/admin/couriers`, `/api/v1/admin/delivery/zones`. Every change is written to
-the admin audit log.
+`/api/v1/admin/couriers`, `/api/v1/admin/delivery/zones`,
+`/api/v1/admin/invoice-settings`. Every change is written to the admin audit log.
+
+### Fulfilment, refunds and GST invoices
+
+- **Shipments** are booked through the same courier adapters used for quoting.
+  Disabled couriers cannot be used, prepaid orders cannot ship before capture,
+  and one forward shipment is allowed per order. Mock bookings are flagged
+  `is_mock` and always carry a `MOCK…` AWB.
+- **Tracking** refreshes append courier events and advance the order status
+  (`shipped → in_transit → out_for_delivery → delivered`), firing the matching
+  customer notification.
+- **Cancellation** releases unconsumed reservations or restocks consumed ones
+  (with a `return` stock movement), cancels live shipments, writes the timeline
+  and can optionally refund in the same call.
+- **Refunds** are immutable rows. Gateway refunds go through Razorpay (mock by
+  default); COD/bank-transfer refunds use `manual: true` and need no gateway
+  payment. Payment status moves to `partially_refunded` / `refunded`;
+  over-refunding is rejected, and the customer gets the refund notification.
+- **Invoices** are GST tax invoices with per-line taxable value, CGST/SGST or
+  IGST (based on supplier vs buyer state), round-off, amount in words, and a
+  sequential number per financial year (`FAP/2026-27/00001`) allocated once
+  under a Postgres advisory lock. A print-ready HTML version is available at
+  `/api/v1/admin/orders/{id}/invoice.html` (print → save as PDF).
 
 ## 📋 Features
 
@@ -144,9 +169,14 @@ the admin audit log.
 - Admin dashboard: KPIs, order management, shipping config, stock adjustments
 - Admin control centre: feature flags, payment gateway config, courier provider
   switches, delivery zones, notification audit — all without a redeploy
+- Fulfilment: courier booking with AWB/label, pickup scheduling, live tracking,
+  cancellation with inventory restock
+- Refunds: partial/full gateway refunds plus manual COD settlements, reconciled
+  against captured payments
+- GST tax invoices: per-line tax breakup, sequential per-FY numbering, printable
 
 ## ✅ Tests
 
 ```bash
-cd backend && ./.venv/bin/python -m pytest tests/ -q   # 126 passing
+cd backend && ./.venv/bin/python -m pytest tests/ -q   # 144 passing
 ```

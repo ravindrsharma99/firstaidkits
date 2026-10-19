@@ -6,6 +6,7 @@ from app.modules.cart.router import router as cart_router
 from app.modules.catalog.admin_router import router as catalog_admin_router
 from app.modules.catalog.router import catalog_router, router as products_router
 from app.modules.checkout.router import router as checkout_router
+from app.modules.fulfilment.router import router as fulfilment_router
 from app.modules.marketing.admin_router import router as marketing_admin_router
 from app.modules.marketing.router import router as corporate_router
 from app.modules.orders.router import router as orders_router
@@ -36,6 +37,7 @@ api_router.include_router(settings_admin_router)
 # The core admin router must be registered before the catalogue CRUD router so
 # fixed paths like /admin/products/low-stock win over /admin/products/{id}.
 api_router.include_router(admin_router)
+api_router.include_router(fulfilment_router)
 api_router.include_router(catalog_admin_router)
 api_router.include_router(marketing_admin_router)
 api_router.include_router(users_admin_router)

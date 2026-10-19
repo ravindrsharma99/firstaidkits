@@ -30,6 +30,19 @@ from app.modules.admin.common import (
     slugify,
 )
 
+
+def _parse_hsn(value, create: bool = False) -> str | None:
+    """HSN codes are 4–8 digits; blank clears the field."""
+    from fastapi import HTTPException
+
+    if value in (None, ""):
+        return None
+    text = str(value).strip()
+    if not text.isdigit() or not (4 <= len(text) <= 8):
+        raise HTTPException(status_code=422, detail="hsn_code must be 4–8 digits")
+    return text
+
+
 router = APIRouter(prefix="/admin", tags=["admin-catalog"])
 
 PRODUCT_STATUSES = {"active", "inactive", "prescription", "kit_component", "out_of_stock"}
@@ -48,6 +61,7 @@ def _product_summary(product: Product, stock: int, category_name: str | None) ->
         "price": str(product.price),
         "mrp": str(product.mrp),
         "gst_rate": str(product.gst_rate),
+        "hsn_code": product.hsn_code,
         "weight_grams": product.weight_grams,
         "is_active": product.is_active,
         "requires_prescription": product.requires_prescription,
@@ -225,6 +239,7 @@ async def create_product(payload: dict, db: AsyncSession = Depends(get_db), admi
         price=price,
         mrp=mrp,
         gst_rate=parse_money(payload.get("gst_rate", "12.00"), "gst_rate", max_value=Decimal("99.99")),
+        hsn_code=_parse_hsn(payload.get("hsn_code"), create=True),
         weight_grams=parse_int(payload.get("weight_grams", 500), "weight_grams", min_value=1, max_value=100000),
         length_cm=parse_int(payload.get("length_cm", 20), "length_cm", min_value=1, max_value=500),
         width_cm=parse_int(payload.get("width_cm", 15), "width_cm", min_value=1, max_value=500),
@@ -338,6 +353,10 @@ async def update_product(product_id: str, payload: dict, db: AsyncSession = Depe
         if field in payload:
             setattr(product, field, parse_int(payload[field], field, min_value=1, max_value=100000))
             changed.append(field)
+
+    if "hsn_code" in payload:
+        product.hsn_code = _parse_hsn(payload["hsn_code"])
+        changed.append("hsn_code")
 
     for field in ("description", "brand"):
         if field in payload:

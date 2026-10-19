@@ -23,6 +23,9 @@ from app.modules.settings.registry import (
     COURIER_MOCK_MODE_KEY,
     FEATURE_FLAGS,
     FEATURE_KEYS,
+    INVOICE_SETTINGS,
+    INVOICE_SETTINGS_KEYS,
+    INVOICE_SETTINGS_PREFIX,
     PAYMENT_ACTIVE_GATEWAY_KEY,
     PAYMENT_ENABLED_PREFIX,
     PAYMENT_GATEWAYS,
@@ -31,6 +34,7 @@ from app.modules.settings.registry import (
 from app.modules.settings.service import (
     courier_config,
     get_raw,
+    invoice_settings,
     payment_config,
     public_site_config,
     set_flag,
@@ -270,3 +274,49 @@ async def delete_zone(zone_id: str, db: AsyncSession = Depends(get_db), admin: U
     _audit(db, admin, "delete_delivery_zone", f"zone.{zone_id}", f"name={zone.name}")
     await db.flush()
     return None
+
+
+# ---------------------------------------------------------------- invoicing
+@admin_router.get("/invoice-settings")
+async def get_invoice_settings(db: AsyncSession = Depends(get_db), admin: User = Depends(require_admin)):
+    values = await invoice_settings(db)
+    return {
+        "fields": [
+            {
+                "key": item["key"],
+                "label": item["label"],
+                "default": item["default"],
+                "multiline": bool(item.get("multiline")),
+                "env": item["env"],
+                "value": values.get(item["key"], item["default"]),
+            }
+            for item in INVOICE_SETTINGS
+        ],
+        "values": values,
+    }
+
+
+@admin_router.put("/invoice-settings")
+async def update_invoice_settings(payload: dict, db: AsyncSession = Depends(get_db), admin: User = Depends(require_admin)):
+    raw = (payload or {}).get("values")
+    if not isinstance(raw, dict) or not raw:
+        raise HTTPException(status_code=422, detail="Provide a values object")
+
+    unknown = [key for key in raw if key not in INVOICE_SETTINGS_KEYS]
+    if unknown:
+        raise HTTPException(status_code=422, detail=f"Unknown invoice settings: {', '.join(sorted(unknown))}")
+
+    for key, value in raw.items():
+        if value is None:
+            continue
+        text = str(value).strip()
+        if len(text) > 500:
+            raise HTTPException(status_code=422, detail=f"{key} is too long (max 500 characters)")
+        if key == "number_prefix" and not re.fullmatch(r"[A-Za-z0-9/_\\-]{1,12}", text):
+            raise HTTPException(status_code=422, detail="number_prefix may only contain letters, digits, /, _ and -")
+        await set_raw(db, f"{INVOICE_SETTINGS_PREFIX}{key}", text, description=f"Invoice setting: {key}")
+
+    _audit(db, admin, "update_invoice_settings", "invoice_settings", ", ".join(sorted(raw)))
+    await db.flush()
+    return await get_invoice_settings(db=db, admin=admin)
+

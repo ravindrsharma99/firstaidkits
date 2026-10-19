@@ -11,17 +11,10 @@ from app.core.exceptions import Forbidden, NotFound
 from app.integrations.registry import get_adapter
 from app.models.order import Order, OrderStatusHistory
 from app.models.user import User
+from app.modules.orders.status_map import tracking_event_to_status
 from app.schemas.common import OrderOut, OrderStatusOut, Page
 
 router = APIRouter(prefix="/orders", tags=["orders"])
-
-TRACKING_STATUS_MAP = {
-    "picked_up": "shipped",
-    "in_transit": "in_transit",
-    "out_for_delivery": "out_for_delivery",
-    "delivered": "delivered",
-    "packed": "packed",
-}
 
 
 def _load_order_stmt(order_id: str):
@@ -63,7 +56,7 @@ async def track_order(order_id: str, db: AsyncSession = Depends(get_db), user: U
         events = await adapter.get_tracking_details(order.awb)
         tracking = [
             {
-                "status": TRACKING_EVENT_TO_STATUS(e.status),
+                "status": tracking_event_to_status(e.status),
                 "description": e.description,
                 "location": e.location,
                 "occurred_at": e.occurred_at.isoformat() if e.occurred_at else None,
@@ -81,10 +74,6 @@ async def track_order(order_id: str, db: AsyncSession = Depends(get_db), user: U
         tracking=tracking,
         estimated_delivery=order.estimated_delivery,
     )
-
-
-def TRACKING_EVENT_TO_STATUS(status: str) -> str:
-    return TRACKING_STATUS_MAP.get(status, status)
 
 
 @router.post("/{order_id}/cancel")

@@ -45,10 +45,13 @@ class Refund(Base, TimestampMixin):
     __tablename__ = "refunds"
 
     id: Mapped[str] = mapped_column(String(36), primary_key=True)
-    payment_id: Mapped[str] = mapped_column(ForeignKey("payments.id", ondelete="CASCADE"), index=True)
+    # Nullable: COD / bank-transfer refunds are settled outside a payment gateway.
+    payment_id: Mapped[str | None] = mapped_column(ForeignKey("payments.id", ondelete="SET NULL"), index=True)
     order_id: Mapped[str] = mapped_column(String(36), index=True)
     amount: Mapped[Decimal] = mapped_column(Numeric(12, 2), nullable=False)
     reason: Mapped[str | None] = mapped_column(Text)
     status: Mapped[str] = mapped_column(String(30), default="pending", index=True)
+    provider: Mapped[str | None] = mapped_column(String(30))  # razorpay|manual|...
     provider_refund_id: Mapped[str | None] = mapped_column(String(100))
+    is_mock: Mapped[bool] = mapped_column(default=False)
     processed_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))

@@ -77,6 +77,11 @@ class Order(Base, TimestampMixin):
     is_corporate: Mapped[bool] = mapped_column(Boolean, default=False)
     po_reference: Mapped[str | None] = mapped_column(String(100))
 
+    # GST tax invoice — allocated lazily (and once) when the invoice is first
+    # opened, so numbers are sequential per financial year.
+    invoice_number: Mapped[str | None] = mapped_column(String(40), unique=True, index=True)
+    invoiced_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+
     items = relationship("OrderItem", back_populates="order", lazy="selectin", cascade="all, delete-orphan")
     status_history = relationship("OrderStatusHistory", back_populates="order", cascade="all, delete-orphan")
 

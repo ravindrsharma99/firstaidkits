@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import os
 from decimal import Decimal
 
 from sqlalchemy import select
@@ -16,6 +17,8 @@ from app.modules.settings.registry import (
     FEATURE_DEFAULTS,
     FEATURE_FLAGS,
     FEATURE_KEYS,
+    INVOICE_SETTINGS,
+    INVOICE_SETTINGS_PREFIX,
     PAYMENT_ACTIVE_GATEWAY_KEY,
     PAYMENT_ENABLED_PREFIX,
     PAYMENT_GATEWAYS,
@@ -120,6 +123,20 @@ async def enabled_courier_codes(db: AsyncSession) -> list[str]:
         if await get_bool(db, f"{COURIER_ENABLED_PREFIX}{c['code']}", default=True):
             codes.append(c["code"])
     return codes
+
+
+# --------------------------------------------------------------- invoicing
+async def invoice_settings(db: AsyncSession) -> dict[str, str]:
+    """Seller details for GST invoices: AdminSetting first, env/default fallback."""
+    values: dict[str, str] = {}
+    for item in INVOICE_SETTINGS:
+        stored = await get_raw(db, f"{INVOICE_SETTINGS_PREFIX}{item['key']}")
+        if stored not in (None, ""):
+            values[item["key"]] = stored
+        else:
+            values[item["key"]] = os.getenv(item["env"], item["default"])
+    return values
+
 
 
 # --------------------------------------------------------------- public config

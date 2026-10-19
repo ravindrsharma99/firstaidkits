@@ -131,10 +131,8 @@ async def notify_prescription_decision(
 async def notify_refund_processed(db: AsyncSession, order: Order, amount, method: str | None = None) -> None:
     """Refund succeeded -> refund_processed.
 
-    NOTE: this codebase has no refund creation flow yet (Refund rows are only
-    ever read by the admin dashboard), so this trigger is provided for
-    completeness but is intentionally NOT wired anywhere. Hook it up wherever a
-    Refund row reaches status "succeeded".
+    Called by ``RefundService.create_refund`` right after a gateway or manual
+    refund reaches status "processed".
     """
     try:
         payload = {

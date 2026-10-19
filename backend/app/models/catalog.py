@@ -50,6 +50,8 @@ class Product(Base, TimestampMixin):
     price: Mapped[Decimal] = mapped_column(Numeric(10, 2), nullable=False)
     mrp: Mapped[Decimal] = mapped_column(Numeric(10, 2), nullable=False)
     gst_rate: Mapped[Decimal] = mapped_column(Numeric(5, 2), default=Decimal("12.00"))
+    # HSN code printed on the GST tax invoice (optional; required for some filings).
+    hsn_code: Mapped[str | None] = mapped_column(String(8), index=True)
     weight_grams: Mapped[int] = mapped_column(Integer, default=500)
     length_cm: Mapped[int] = mapped_column(Integer, default=20)
     width_cm: Mapped[int] = mapped_column(Integer, default=15)
