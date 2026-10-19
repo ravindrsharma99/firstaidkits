@@ -144,6 +144,14 @@ class MockBorzo(BaseMockCourier):
     _speed_days = {"standard": 1, "express": 1, "same_day": 1}
 
 
+class MockEcomExpress(BaseMockCourier):
+    code = "ecom_express"
+    display_name = "Ecom Express (Mock)"
+    supports_cod_flag = True
+    supports_express_flag = True
+    _speed_days = {"standard": 4, "express": 2, "same_day": 2}
+
+
 class MockShiprocketQuick(BaseMockCourier):
     code = "shiprocket_quick"
     display_name = "Shiprocket Quick (Mock)"

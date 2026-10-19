@@ -13,6 +13,11 @@ India-focused first-aid-kit e-commerce platform.
 > An order of exactly ₹400 is **not** eligible (the customer needs ₹0.01 more).
 > This decision is made **server-side only** by `ShippingPricingService` — the frontend never
 > calculates or decides the payable shipping charge.
+>
+> Both the threshold and an on/off switch for the promotion are **admin-managed**
+> (`AdminSetting`: `free_shipping_enabled`, `free_shipping_threshold`) and are read
+> per request — no redeploy, and the storefront copy follows automatically via
+> `GET /api/v1/shipping/policy`.
 
 ## 📦 Project structure
 
@@ -65,23 +70,72 @@ python -m pytest tests/ -q
 
 ## 🧪 Mocked integrations
 
-Courier adapters (Shiprocket, Delhivery, Borzo, Shiprocket Quick, in-house) and the
-Razorpay payment gateway run in **clearly-labelled mock mode by default**. Set
-`MOCK_COURIERS=false` / `MOCK_PAYMENTS=false` and provide real API keys in `.env`
-to switch to live integrations. Never commit real secrets — all keys are read from
-environment variables.
+Courier adapters (Shiprocket, Delhivery, Borzo, **Ecom Express**, Shiprocket Quick,
+in-house), the Razorpay payment gateway, and the transactional email/SMS senders run
+in **clearly-labelled mock mode by default**. Every mock quotes `is_mock`, and mock
+notifications are recorded with provider codes such as `mock_email` / `mock_sms`, so
+sandbox traffic is always obvious.
+
+Set `USE_MOCK_COURIERS=false` / `USE_MOCK_PAYMENTS=false` / `MOCK_NOTIFICATIONS=false`
+and provide real credentials in `.env` to switch to live integrations. Never commit
+real secrets — all keys are read from environment variables (see `.env.example`).
+
+Ecom Express note: its rates are **contractual** (no public rate API), so the live
+adapter deliberately returns no rate candidates instead of inventing prices;
+serviceability and tracking use the documented API v2 paths, and manifesting stays
+disabled until `ECOM_EXPRESS_MANIFEST_ENABLED=true` once the merchant contract is
+provisioned.
+
+## 🎛️ Admin control centre (everything is admin-managed)
+
+| Page | What it controls |
+|------|------------------|
+| `/admin` | KPIs, recent orders |
+| `/admin/orders` | Order status transitions, AWB, notes |
+| `/admin/products` | Low stock, inventory adjustments |
+| `/admin/prescriptions` | Review queue (approve / reject) |
+| `/admin/shipping` | Free-delivery promotion: **on/off switch** + threshold |
+| `/admin/delivery` | Courier providers (enable/disable each), global mock/live courier mode, **delivery-zone CRUD** |
+| `/admin/payments` | Payment gateway enable/disable, active gateway, **mock/live mode**, COD status |
+| `/admin/settings` | **Feature flags** (on/off): COD, guest checkout, reviews, corporate quotes, prescriptions, kit builder, maintenance mode |
+| `/admin/notifications` | Transactional notification audit trail (mock sends labelled) |
+
+Feature flags are stored in `AdminSetting` and applied immediately:
+
+- **maintenance mode** → checkout is refused server-side with a clear message
+  (storefront shows a banner; admin still works)
+- **COD** → hidden at checkout and rejected by the checkout service
+- **reviews / corporate quotes / prescriptions** → their write endpoints return 403
+- **kit builder / guest checkout** → hidden/gated in the storefront
+- **courier providers** → disabled providers are never quoted or shipped with
+- **payment mock mode** → overrides the env default at runtime
+
+Public consumers read `GET /api/v1/site/config`; admins read/write
+`/api/v1/admin/feature-flags`, `/api/v1/admin/payments/config`,
+`/api/v1/admin/couriers`, `/api/v1/admin/delivery/zones`. Every change is written to
+the admin audit log.
 
 ## 📋 Features
 
-- Catalog: 13 categories, 29 seeded products, kits, tags, search, facets
+- Catalog: 13 categories, 29 seeded products with kit-content manifests, tags, search, facets
 - Cart with server-side price validation, inventory reservations, coupon engine
 - 4-step checkout: address → slot → prescription → payment
 - Prescription upload + dedicated reviewer/approval workflow (prescription-only SKUs)
 - Free-shipping-above-₹400 rule with per-courier cost tracking & in-house rider slots
 - Razorpay orders + webhooks with HMAC-SHA256 signature verification
 - Order tracking, timelines, NDR actions, cancellations
+- Transactional notifications (order confirmed, payment captured, status changes,
+  prescription decisions, refunds) with mock/live email + SMS adapters
 - Custom kit builder (auto-priced from component products)
 - Corporate/B2B: bulk quote requests, GSTIN validation, credit terms
 - Reviews with mandatory image for 1★/2★, moderation
 - Inventory ledger (reservations, adjustments, low-stock)
 - Admin dashboard: KPIs, order management, shipping config, stock adjustments
+- Admin control centre: feature flags, payment gateway config, courier provider
+  switches, delivery zones, notification audit — all without a redeploy
+
+## ✅ Tests
+
+```bash
+cd backend && ./.venv/bin/python -m pytest tests/ -q   # 106 passing
+```

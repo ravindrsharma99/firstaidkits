@@ -95,6 +95,7 @@ async def mock_couriers_enabled(db: AsyncSession) -> bool:
 
 
 async def courier_config(db: AsyncSession) -> list[dict]:
+    mock_mode = await mock_couriers_enabled(db)
     rows = []
     for c in COURIERS:
         rows.append(
@@ -104,6 +105,9 @@ async def courier_config(db: AsyncSession) -> list[dict]:
                 "enabled": await get_bool(db, f"{COURIER_ENABLED_PREFIX}{c['code']}", default=True),
                 "has_live": c["has_live"],
                 "live_configured": _env_configured(c["live_env"]),
+                # Global mock toggle, repeated per row so the admin UI can render
+                # the switch without an extra request.
+                "mock_mode": mock_mode,
             }
         )
     return rows

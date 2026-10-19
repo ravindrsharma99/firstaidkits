@@ -11,9 +11,11 @@ from app.core.config import settings
 from app.integrations.base import CourierAdapter
 from app.integrations.borzo import BorzoAdapter
 from app.integrations.delhivery import DelhiveryAdapter
+from app.integrations.ecom_express import EcomExpressAdapter
 from app.integrations.mock_couriers import (
     MockBorzo,
     MockDelhivery,
+    MockEcomExpress,
     MockInHouse,
     MockShiprocket,
     MockShiprocketQuick,
@@ -24,12 +26,14 @@ _LIVE = {
     "shiprocket": ShiprocketAdapter,
     "delhivery": DelhiveryAdapter,
     "borzo": BorzoAdapter,
+    "ecom_express": EcomExpressAdapter,
 }
 
 _MOCK = {
     "shiprocket": MockShiprocket,
     "delhivery": MockDelhivery,
     "borzo": MockBorzo,
+    "ecom_express": MockEcomExpress,
     "shiprocket_quick": MockShiprocketQuick,
     "inhouse": MockInHouse,
 }

@@ -91,6 +91,7 @@ COURIERS: list[dict] = [
     {"code": "shiprocket", "name": "Shiprocket", "has_live": True, "live_env": ["SHIPROCKET_EMAIL", "SHIPROCKET_PASSWORD"]},
     {"code": "delhivery", "name": "Delhivery", "has_live": True, "live_env": ["DELHIVERY_TOKEN"]},
     {"code": "borzo", "name": "Borzo (same-day)", "has_live": True, "live_env": ["BORZO_API_KEY"]},
+    {"code": "ecom_express", "name": "Ecom Express", "has_live": True, "live_env": ["ECOM_EXPRESS_API_KEY"]},
     {"code": "shiprocket_quick", "name": "Shiprocket Quick", "has_live": False, "live_env": []},
     {"code": "inhouse", "name": "In-house rider", "has_live": False, "live_env": []},
 ]

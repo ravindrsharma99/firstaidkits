@@ -53,6 +53,16 @@ class Settings(BaseSettings):
     borzo_api_key: str = ""
     borzo_base_url: str = "https://api-bridge.borzo.com/api"
 
+    # Ecom Express (tier-2/3 coverage). Rates are contractual (no public rate
+    # API) so the adapter only returns quotes when a rate card is added later;
+    # serviceability/tracking use the documented API v2 paths.
+    ecom_express_api_key: str = ""
+    ecom_express_username: str = ""
+    ecom_express_base_url: str = "https://api.ecomexpress.in"
+    # Manifesting needs the merchant contract provisioned; off by default so a
+    # misconfiguration can never push a half-built shipment to the courier.
+    ecom_express_manifest_enabled: bool = False
+
     # Use realistic mock adapters unless explicitly disabled. This keeps local
     # development working without live courier credentials.
     use_mock_couriers: bool = True
