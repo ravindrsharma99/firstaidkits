@@ -19,7 +19,12 @@ Two things are worth knowing before you start:
 2. **The storefront runs Next.js 15.5.28 on React 19** and is already wired
    for Cloudflare Workers: `frontend/wrangler.jsonc`,
    `frontend/open-next.config.ts` and the `cf:*` scripts are in the repo. The
-   `/api/v1` rewrite is baked at build time from `BACKEND_URL`.
+   `/api/v1` rewrite defaults to the production API at build time.
+
+Live:
+
+- Storefront: <https://firstaidpro-web.ravindrsharma99.workers.dev>
+- API: <https://firstaidpro-api.onrender.com> (`/health`, `/readyz`)
 
 ---
 
@@ -166,27 +171,37 @@ BACKEND_URL=http://127.0.0.1:8002 npm run cf:build   # -> .open-next/worker.js
 npm run cf:preview                                  # workerd on http://localhost:8787
 ```
 
-> `cf:preview` needs workerd, which requires **macOS 13.5+** (or Linux glibc
-> 2.35+). On older machines use a Linux devcontainer, or test in the Cloudflare
-> dashboard after the first deploy — `cf:build` alone works everywhere.
+> `cf:preview` and the `opennextjs-cloudflare deploy` wrapper start workerd,
+> which requires **macOS 13.5+** (or Linux glibc 2.35+). On older machines use
+> a Linux devcontainer, or deploy with the raw upload (no workerd needed):
+>
+> ```bash
+> npm run cf:deploy:raw   # OPEN_NEXT_DEPLOY=true wrangler deploy
+> ```
+>
+> That skips OpenNext's cache/skew-protection bookkeeping, which is a no-op
+> with the default `defineCloudflareConfig()` in this repo.
 
 Deploy with Workers Builds:
 
 1. Cloudflare Dashboard → **Workers & Pages → Create → Workers → Connect to
    Git**.
-2. Root directory `frontend`; build command `npm run cf:build`; deploy command
-   `npx opennextjs-cloudflare deploy`.
-3. Add the **build-time** variable
-   `BACKEND_URL=https://firstaidpro-api.onrender.com`. It is read by
-   `next build` and baked into the rewrite — a runtime variable is too late.
+2. Root directory `frontend`; build command **`npm run cf:build`**; deploy
+   command `npx wrangler deploy` (or `npx opennextjs-cloudflare deploy`).
+   The build command must be `cf:build`, not `next build` — only `cf:build`
+   produces `.open-next/worker.js`.
+3. No environment variables are needed: `next.config.js` bakes
+   `https://firstaidpro-api.onrender.com` into the `/api/v1` rewrite for
+   production builds. Override with a build-time `BACKEND_URL` only for
+   staging.
 4. Deploy, then add the custom domain under **Settings → Domains & Routes**.
 
 CLI alternative:
 
 ```bash
 cd frontend
-BACKEND_URL=https://firstaidpro-api.onrender.com npm run cf:build
-npx wrangler deploy
+npm run cf:build        # production API origin is the built-in default
+npm run cf:deploy:raw   # on macOS < 13.5, or run `npm run cf:deploy`
 ```
 
 Notes:
