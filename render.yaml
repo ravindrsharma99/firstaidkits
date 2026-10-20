@@ -12,7 +12,8 @@ services:
     runtime: docker
     dockerfilePath: ./backend/Dockerfile
     dockerContext: ./backend
-    plan: starter # free instances sleep after 15 min and cold-start in ~50s
+    plan: free # upgrade to starter once billing is set up: free sleeps after
+    # 15 min (cold start ~50s) and can drop payment webhooks.
     region: singapore # closest Render region to India
     healthCheckPath: /health
     autoDeploy: true
