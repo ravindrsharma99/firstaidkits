@@ -12,8 +12,8 @@
     "enabled": true
   },
   "vars": {
-    // Runtime value only. The /api/v1 rewrite is baked in at build time from
-    // the BACKEND_URL build environment variable — set that in Workers Builds.
+    // Runtime value only. The /api/v1 rewrite is baked into the build from
+    // next.config.js (override with a BACKEND_URL build variable if needed).
     "BACKEND_URL": "https://firstaidpro-api.onrender.com"
   }
 }
