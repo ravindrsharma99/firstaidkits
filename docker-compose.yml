@@ -1,0 +1,84 @@
+# FirstAid Pro — production-ish stack.
+#
+#   cp .env.compose.example .env.compose   # fill in the secrets
+#   docker compose --env-file .env.compose up -d --build
+#
+# The API refuses to start in APP_ENV=production with the default SECRET_KEY,
+# mock live-payments configuration or localhost-only CORS (see
+# backend/app/core/middleware.py). That is intentional: fail fast, not silently.
+
+services:
+  db:
+    image: postgres:16-alpine
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: ${POSTGRES_USER:-firstaidpro}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?set POSTGRES_PASSWORD}
+      POSTGRES_DB: ${POSTGRES_DB:-firstaidpro}
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U ${POSTGRES_USER:-firstaidpro} -d ${POSTGRES_DB:-firstaidpro}"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+    # Not published: only the backend network can reach PostgreSQL.
+    expose:
+      - "5432"
+
+  backend:
+    build: ./backend
+    restart: unless-stopped
+    depends_on:
+      db:
+        condition: service_healthy
+    environment:
+      APP_ENV: ${APP_ENV:-production}
+      DEBUG: "false"
+      SECRET_KEY: ${SECRET_KEY:?set SECRET_KEY to a random 32+ character string}
+      DATABASE_URL: postgresql+asyncpg://${POSTGRES_USER:-firstaidpro}:${POSTGRES_PASSWORD}@db:5432/${POSTGRES_DB:-firstaidpro}
+      CORS_ORIGINS: '["${FRONTEND_ORIGIN:-http://localhost:3000}"]'
+      # Live integrations — leave the mock flags false in production.
+      USE_MOCK_PAYMENTS: ${USE_MOCK_PAYMENTS:-false}
+      USE_MOCK_COURIERS: ${USE_MOCK_COURIERS:-false}
+      RAZORPAY_KEY_ID: ${RAZORPAY_KEY_ID:-}
+      RAZORPAY_KEY_SECRET: ${RAZORPAY_KEY_SECRET:-}
+      RAZORPAY_WEBHOOK_SECRET: ${RAZORPAY_WEBHOOK_SECRET:-}
+      SHIPROCKET_EMAIL: ${SHIPROCKET_EMAIL:-}
+      SHIPROCKET_PASSWORD: ${SHIPROCKET_PASSWORD:-}
+      DELHIVERY_TOKEN: ${DELHIVERY_TOKEN:-}
+      DELHIVERY_CLIENT: ${DELHIVERY_CLIENT:-}
+      BORZO_API_KEY: ${BORZO_API_KEY:-}
+      MOCK_NOTIFICATIONS: ${MOCK_NOTIFICATIONS:-false}
+      NOTIFICATIONS_ENABLED: ${NOTIFICATIONS_ENABLED:-true}
+      SMTP_HOST: ${SMTP_HOST:-}
+      SMTP_PORT: ${SMTP_PORT:-587}
+      SMTP_USER: ${SMTP_USER:-}
+      SMTP_PASSWORD: ${SMTP_PASSWORD:-}
+      SMTP_FROM: ${SMTP_FROM:-}
+      MSG91_API_KEY: ${MSG91_API_KEY:-}
+      MSG91_SENDER_ID: ${MSG91_SENDER_ID:-}
+      S3_ENDPOINT_URL: ${S3_ENDPOINT_URL:-}
+      S3_ACCESS_KEY: ${S3_ACCESS_KEY:-}
+      S3_SECRET_KEY: ${S3_SECRET_KEY:-}
+      S3_BUCKET: ${S3_BUCKET:-firstaidpro-private}
+      FREE_SHIPPING_THRESHOLD: ${FREE_SHIPPING_THRESHOLD:-400.00}
+    ports:
+      - "${BACKEND_PORT:-8000}:8000"
+
+  frontend:
+    build:
+      context: ./frontend
+      args:
+        # Baked into the Next.js rewrites at build time.
+        BACKEND_URL: http://backend:8000
+    restart: unless-stopped
+    depends_on:
+      - backend
+    environment:
+      BACKEND_URL: http://backend:8000
+    ports:
+      - "${FRONTEND_PORT:-3000}:3000"
+
+volumes:
+  pgdata:

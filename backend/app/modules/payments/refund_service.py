@@ -120,17 +120,22 @@ class RefundService:
             force_mock = await mock_payments_enabled(self.db)
             gateway = PaymentGateway(force_mock=force_mock)
             try:
-                provider_refund_id = await gateway.create_refund(
+                gateway_refund = await gateway.create_refund(
                     payment.provider_payment_id or payment.provider_order_id or payment.id, value
                 )
             except Exception as exc:
                 logger.exception("gateway refund failed for order %s", order.order_number)
                 raise BadRequest(f"The payment gateway rejected the refund: {exc}")
-            if not provider_refund_id:
+            if not gateway_refund:
                 raise BadRequest("The payment gateway did not return a refund reference.")
+            provider_refund_id = gateway_refund.id
             provider = payment.provider
             is_mock = bool(payment.is_mock or gateway.use_mock)
-            status = "processed"
+            # Live gateway refunds can be asynchronous — only mark them processed
+            # when the gateway says so; the refund webhook settles the rest.
+            status = "processed" if gateway_refund.status in ("processed", "succeeded") else (
+                "failed" if gateway_refund.status == "failed" else "pending"
+            )
 
         refund = Refund(
             id=str(uuid4()),
@@ -158,13 +163,86 @@ class RefundService:
 
         await self.db.flush()
 
+        if status == "processed":
+            await self.notify_processed(order, value, method=provider)
+        return refund
+
+    async def notify_processed(self, order: Order, amount: Decimal, method: str | None = None) -> None:
+        """Send the refund-processed notification; never let it break the caller."""
         try:
             from app.modules.notifications.triggers import notify_refund_processed
 
-            await notify_refund_processed(self.db, order, value, method=provider)
+            await notify_refund_processed(self.db, order, amount, method=method or "manual")
         except Exception:
             logger.exception("refund notification failed safely")
 
+    async def apply_gateway_refund(
+        self,
+        *,
+        provider_refund_id: str,
+        gateway_status: str,
+        payment: Payment | None = None,
+        amount: Decimal | None = None,
+        reason: str | None = None,
+    ) -> Refund | None:
+        """Reconcile a refund from a gateway webhook (or a dashboard refund).
+
+        Creates the ledger row when the refund was issued outside our API and
+        moves the local status through pending → processed/failed.
+        """
+        refund = (
+            await self.db.execute(select(Refund).where(Refund.provider_refund_id == provider_refund_id))
+        ).scalars().first()
+
+        if refund is None and payment is not None:
+            refund = Refund(
+                id=str(uuid4()),
+                payment_id=payment.id,
+                order_id=payment.order_id,
+                amount=_money(amount or 0),
+                reason=reason or "Recorded from the payment gateway webhook",
+                status="pending",
+                provider=payment.provider or "razorpay",
+                provider_refund_id=provider_refund_id,
+                is_mock=False,
+            )
+            self.db.add(refund)
+            await self.db.flush()
+        if refund is None:
+            return None
+
+        new_status = {
+            "processed": "processed",
+            "succeeded": "processed",
+            "pending": "pending",
+            "created": "pending",
+            "failed": "failed",
+        }.get((gateway_status or "").lower(), "pending")
+
+        became_processed = new_status == "processed" and refund.status != "processed"
+        refund.status = new_status
+        if new_status == "processed":
+            refund.processed_at = refund.processed_at or datetime.now(timezone.utc)
+
+        payment_row = payment or (
+            await self.db.get(Payment, refund.payment_id) if refund.payment_id else None
+        )
+        if payment_row is not None:
+            total_refunded = await self.refunded_total(refund.order_id)
+            if total_refunded >= _money(payment_row.amount):
+                payment_row.status = PaymentStatus.REFUNDED.value
+            elif total_refunded > 0:
+                payment_row.status = PaymentStatus.PARTIALLY_REFUNDED.value
+            elif payment_row.captured_at is not None:
+                # The only refund failed or was reversed.
+                payment_row.status = PaymentStatus.CAPTURED.value
+
+        await self.db.flush()
+
+        if became_processed:
+            order = await self.db.get(Order, refund.order_id)
+            if order is not None:
+                await self.notify_processed(order, refund.amount, method=refund.provider)
         return refund
 
     async def list_refunds(self, order_id: str) -> list[Refund]:

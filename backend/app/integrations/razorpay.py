@@ -29,6 +29,21 @@ class RazorpayOrder:
     is_mock: bool = False
 
 
+@dataclass
+class RazorpayRefund:
+    """A refund returned by the gateway.
+
+    ``status`` mirrors Razorpay's value (``pending`` / ``processed`` /
+    ``failed``). Live refunds can start as ``pending`` and settle later through
+    a ``refund.processed`` webhook, so the caller must not assume success.
+    """
+
+    id: str
+    status: str
+    amount: Decimal  # rupees
+    is_mock: bool = False
+
+
 class PaymentGateway:
     """Thin wrapper over Razorpay with a mock fallback."""
 
@@ -102,11 +117,23 @@ class PaymentGateway:
         client.payment.capture(payment_id, int(amount * 100))
         return True
 
-    async def create_refund(self, payment_id: str, amount: Decimal) -> str | None:
+    async def create_refund(self, payment_id: str, amount: Decimal) -> RazorpayRefund | None:
         if self.use_mock:
-            return f"rfnd_mock_{uuid4().hex[:16]}"
+            return RazorpayRefund(
+                id=f"rfnd_mock_{uuid4().hex[:16]}",
+                status="processed",
+                amount=amount,
+                is_mock=True,
+            )
         import razorpay
 
         client = razorpay.Client(auth=(settings.razorpay_key_id, settings.razorpay_key_secret))
         resp = client.payment.refund(payment_id, int(amount * 100))
-        return resp.get("id")
+        if not resp.get("id"):
+            return None
+        return RazorpayRefund(
+            id=resp["id"],
+            status=str(resp.get("status") or "pending").lower(),
+            amount=Decimal(str(resp.get("amount", int(amount * 100)))) / 100,
+            is_mock=False,
+        )

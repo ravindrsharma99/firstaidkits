@@ -1,6 +1,6 @@
 "use client";
 
-import { useState, type FormEvent } from "react";
+import { useEffect, useState, type FormEvent } from "react";
 import Link from "next/link";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import {
@@ -9,7 +9,9 @@ import {
   ChevronLeft,
   ChevronRight,
   ClipboardList,
+  Download,
   Loader2,
+  Search,
   Truck,
   X,
 } from "lucide-react";
@@ -53,6 +55,22 @@ const ORDER_STATUSES = [
 ] as const;
 
 const PAGE_SIZE = 10;
+
+/** Payment statuses surfaced by the order desk (subset of the backend enum). */
+const PAYMENT_STATUSES = [
+  { value: "created", label: "Created" },
+  { value: "captured", label: "Captured" },
+  { value: "partially_refunded", label: "Partially refunded" },
+  { value: "refunded", label: "Refunded" },
+  { value: "failed", label: "Failed" },
+] as const;
+
+function csvDateStamp(): string {
+  const d = new Date();
+  const month = String(d.getMonth() + 1).padStart(2, "0");
+  const day = String(d.getDate()).padStart(2, "0");
+  return `${d.getFullYear()}${month}${day}`;
+}
 
 const DELIVERY_VARIANT: Record<string, "info" | "secondary" | "warning"> = {
   standard: "secondary",
@@ -108,7 +126,13 @@ function Dialog({
 
 export default function AdminOrdersPage() {
   const [status, setStatus] = useState<string>("");
+  const [paymentStatus, setPaymentStatus] = useState<string>("");
+  const [fromDate, setFromDate] = useState<string>("");
+  const [toDate, setToDate] = useState<string>("");
+  const [qInput, setQInput] = useState<string>("");
+  const [q, setQ] = useState<string>("");
   const [page, setPage] = useState(1);
+  const [exporting, setExporting] = useState(false);
   const [updatingId, setUpdatingId] = useState<string | null>(null);
   const { toast } = useToast();
   const qc = useQueryClient();
@@ -123,9 +147,43 @@ export default function AdminOrdersPage() {
   const [assignError, setAssignError] = useState<string | null>(null);
   const [assignBusy, setAssignBusy] = useState(false);
 
+  // Debounce the free-text search so we don't hit the API on every keystroke.
+  useEffect(() => {
+    const timer = setTimeout(() => {
+      setQ(qInput.trim());
+      setPage(1);
+    }, 350);
+    return () => clearTimeout(timer);
+  }, [qInput]);
+
+  const filtersActive = Boolean(q || status || paymentStatus || fromDate || toDate);
+
+  const clearFilters = () => {
+    setStatus("");
+    setPaymentStatus("");
+    setFromDate("");
+    setToDate("");
+    setQInput("");
+    setQ("");
+    setPage(1);
+  };
+
   const { data, isLoading, isError, refetch } = useQuery({
-    queryKey: ["admin", "orders", status, page],
-    queryFn: () => api.adminOrders({ status: status || undefined, page, page_size: PAGE_SIZE }),
+    queryKey: [
+      "admin",
+      "orders",
+      { status, q, payment_status: paymentStatus, from_date: fromDate, to_date: toDate, page },
+    ],
+    queryFn: () =>
+      api.adminOrders({
+        status: status || undefined,
+        q: q || undefined,
+        payment_status: paymentStatus || undefined,
+        from_date: fromDate || undefined,
+        to_date: toDate || undefined,
+        page,
+        page_size: PAGE_SIZE,
+      }),
   });
 
   const couriersQ = useQuery({
@@ -136,6 +194,36 @@ export default function AdminOrdersPage() {
   const courierOptions = couriersQ.data ?? [];
 
   const pages = Math.max(1, Math.ceil((data?.total ?? 0) / PAGE_SIZE));
+
+  const exportCsv = async () => {
+    setExporting(true);
+    try {
+      const csv = await api.adminExportOrders({
+        status: status || undefined,
+        q: qInput.trim() || undefined,
+        payment_status: paymentStatus || undefined,
+        from_date: fromDate || undefined,
+        to_date: toDate || undefined,
+      });
+      const url = URL.createObjectURL(new Blob([csv], { type: "text/csv;charset=utf-8" }));
+      const link = document.createElement("a");
+      link.href = url;
+      link.download = `firstaidpro-orders-${csvDateStamp()}.csv`;
+      document.body.appendChild(link);
+      link.click();
+      link.remove();
+      URL.revokeObjectURL(url);
+      toast("Orders exported as CSV.", "success");
+    } catch (e) {
+      if (e instanceof ApiError && e.status === 403) {
+        toast("Only an admin can export orders.", "error");
+      } else {
+        toast(e instanceof ApiError ? e.message : "Could not export orders.", "error");
+      }
+    } finally {
+      setExporting(false);
+    }
+  };
 
   const applyStatus = async (orderId: string, orderNumber: string, nextStatus: string) => {
     setUpdatingId(orderId);
@@ -246,25 +334,6 @@ export default function AdminOrdersPage() {
     }
   };
 
-  const filterChip = (label: string, value: string, count?: number) => (
-    <button
-      key={value || "all"}
-      onClick={() => {
-        setStatus(value);
-        setPage(1);
-      }}
-      aria-pressed={(status || "") === value}
-      className={`shrink-0 rounded-full border px-3 py-1.5 text-xs font-medium transition-colors ${
-        (status || "") === value
-          ? "border-brand-600 bg-brand-600 text-white"
-          : "border-border bg-white text-muted-foreground hover:border-brand-400 hover:text-brand-700"
-      }`}
-    >
-      {label}
-      {count !== undefined && <span className="ml-1 opacity-70">({count})</span>}
-    </button>
-  );
-
   return (
     <div>
       <AdminPageHeader
@@ -277,10 +346,132 @@ export default function AdminOrdersPage() {
         }
       />
 
-      {/* Status filter chips */}
-      <div className="mb-4 flex gap-2 overflow-x-auto pb-1" role="group" aria-label="Filter by status">
-        {filterChip("All", "")}
-        {ORDER_STATUSES.map((s) => filterChip(s.replace(/_/g, " "), s))}
+      {/* Filter bar */}
+      <div className="mb-4 rounded-xl border bg-white p-3 sm:p-4">
+        <div className="flex flex-wrap items-end gap-3">
+          <div className="w-full min-w-[220px] flex-1 sm:max-w-sm">
+            <label htmlFor="order-search" className={labelClass}>
+              Search
+            </label>
+            <div className="relative">
+              <Search className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-muted-foreground" />
+              <Input
+                id="order-search"
+                value={qInput}
+                onChange={(e) => setQInput(e.target.value)}
+                placeholder="Order no., AWB, email or phone…"
+                className="pl-9 pr-9"
+              />
+              {qInput && (
+                <button
+                  type="button"
+                  aria-label="Clear search"
+                  onClick={() => setQInput("")}
+                  className="absolute right-2 top-1/2 -translate-y-1/2 rounded p-1 text-muted-foreground hover:bg-muted hover:text-foreground"
+                >
+                  <X className="h-4 w-4" />
+                </button>
+              )}
+            </div>
+          </div>
+
+          <div className="w-full sm:w-44">
+            <label htmlFor="order-status" className={labelClass}>
+              Status
+            </label>
+            <select
+              id="order-status"
+              className={selectClass}
+              value={status}
+              onChange={(e) => {
+                setStatus(e.target.value);
+                setPage(1);
+              }}
+            >
+              <option value="">All statuses</option>
+              {ORDER_STATUSES.map((s) => (
+                <option key={s} value={s}>
+                  {s.replace(/_/g, " ")}
+                </option>
+              ))}
+            </select>
+          </div>
+
+          <div className="w-full sm:w-44">
+            <label htmlFor="order-payment-status" className={labelClass}>
+              Payment
+            </label>
+            <select
+              id="order-payment-status"
+              className={selectClass}
+              value={paymentStatus}
+              onChange={(e) => {
+                setPaymentStatus(e.target.value);
+                setPage(1);
+              }}
+            >
+              <option value="">All</option>
+              {PAYMENT_STATUSES.map((p) => (
+                <option key={p.value} value={p.value}>
+                  {p.label}
+                </option>
+              ))}
+            </select>
+          </div>
+
+          <div className="w-full sm:w-36">
+            <label htmlFor="order-from-date" className={labelClass}>
+              From
+            </label>
+            <Input
+              id="order-from-date"
+              type="date"
+              value={fromDate}
+              onChange={(e) => {
+                setFromDate(e.target.value);
+                setPage(1);
+              }}
+            />
+          </div>
+
+          <div className="w-full sm:w-36">
+            <label htmlFor="order-to-date" className={labelClass}>
+              To
+            </label>
+            <Input
+              id="order-to-date"
+              type="date"
+              value={toDate}
+              onChange={(e) => {
+                setToDate(e.target.value);
+                setPage(1);
+              }}
+            />
+          </div>
+
+          <div className="flex w-full items-center gap-2 sm:ml-auto sm:w-auto">
+            {filtersActive && (
+              <Button type="button" variant="ghost" size="sm" onClick={clearFilters}>
+                Clear filters
+              </Button>
+            )}
+            <Button
+              type="button"
+              variant="outline"
+              size="sm"
+              onClick={exportCsv}
+              disabled={exporting}
+              className="ml-auto sm:ml-0"
+            >
+              {exporting ? (
+                <Loader2 className="h-4 w-4 animate-spin" />
+              ) : (
+                <Download className="h-4 w-4" />
+              )}
+              Export CSV
+            </Button>
+          </div>
+        </div>
       </div>
 
       {isError ? (
@@ -290,12 +481,16 @@ export default function AdminOrdersPage() {
       ) : data.items.length === 0 ? (
         <EmptyState
           icon={<ClipboardList className="h-6 w-6" />}
-          title={status ? `No orders with status “${status.replace(/_/g, " ")}”` : "No orders yet"}
-          description={status ? "Try another status or clear the filter." : "Orders placed on the store will appear here."}
+          title={filtersActive ? "No orders match your filters" : "No orders yet"}
+          description={
+            filtersActive
+              ? "Try a different search, status, payment status or date range."
+              : "Orders placed on the store will appear here."
+          }
           action={
-            status ? (
-              <Button variant="outline" onClick={() => setStatus("")}>
-                Clear filter
+            filtersActive ? (
+              <Button variant="outline" onClick={clearFilters}>
+                Clear filters
               </Button>
             ) : undefined
           }
@@ -303,15 +498,17 @@ export default function AdminOrdersPage() {
       ) : (
         <div className="overflow-hidden rounded-xl border bg-white">
           <div className="overflow-x-auto">
-            <table className="w-full min-w-[860px] text-sm">
+            <table className="w-full min-w-[1080px] text-sm">
               <thead>
                 <tr className="border-b bg-muted/40 text-left text-xs font-medium uppercase tracking-wide text-muted-foreground">
                   <th className="px-4 py-3">Order</th>
+                  <th className="px-4 py-3">Customer</th>
                   <th className="px-4 py-3">Placed</th>
                   <th className="px-4 py-3">Total</th>
                   <th className="px-4 py-3">Method</th>
                   <th className="px-4 py-3">Delivery</th>
                   <th className="px-4 py-3">Status</th>
+                  <th className="px-4 py-3">Payment</th>
                   <th className="px-4 py-3">Update</th>
                   <th className="px-4 py-3 text-right">Manage</th>
                 </tr>
@@ -328,6 +525,19 @@ export default function AdminOrdersPage() {
                       </Link>
                       <p className="font-mono text-[11px] text-muted-foreground">{o.id.slice(0, 8)}…</p>
                     </td>
+                    <td className="px-4 py-3">
+                      <div className="max-w-[200px]">
+                        <p className="truncate font-medium" title={o.customer_name ?? undefined}>
+                          {o.customer_name || "—"}
+                        </p>
+                        <p
+                          className="truncate text-xs text-muted-foreground"
+                          title={o.customer_email ?? undefined}
+                        >
+                          {o.customer_email || "—"}
+                        </p>
+                      </div>
+                    </td>
                     <td className="whitespace-nowrap px-4 py-3 text-muted-foreground">
                       {new Date(o.created_at).toLocaleString("en-IN", {
                         day: "2-digit",
@@ -337,7 +547,12 @@ export default function AdminOrdersPage() {
                         minute: "2-digit",
                       })}
                     </td>
-                    <td className="whitespace-nowrap px-4 py-3 font-semibold">{formatINR(o.total)}</td>
+                    <td className="whitespace-nowrap px-4 py-3">
+                      <p className="font-semibold">{formatINR(o.total)}</p>
+                      <p className="text-[11px] text-muted-foreground">
+                        {o.item_count} item{o.item_count === 1 ? "" : "s"}
+                      </p>
+                    </td>
                     <td className="px-4 py-3">
                       <Badge variant={DELIVERY_VARIANT[o.delivery_method] ?? "outline"} className="capitalize">
                         {o.delivery_method.replace(/_/g, " ")}
@@ -365,6 +580,13 @@ export default function AdminOrdersPage() {
                     </td>
                     <td className="px-4 py-3">
                       <StatusBadge status={o.status} />
+                    </td>
+                    <td className="px-4 py-3">
+                      {o.payment_status ? (
+                        <StatusBadge status={o.payment_status} />
+                      ) : (
+                        <span className="text-sm text-muted-foreground">—</span>
+                      )}
                     </td>
                     <td className="px-4 py-3">
                       <div className="flex items-center gap-2">
@@ -403,10 +625,11 @@ export default function AdminOrdersPage() {
       {data && data.items.length > 0 && (
         <div className="mt-4 flex flex-col items-center justify-between gap-3 sm:flex-row">
           <p className="text-sm text-muted-foreground">
-            {status ? (
+            {filtersActive ? (
               <>
-                {data.items.length} matching order{data.items.length === 1 ? "" : "s"} on this page · {data.total} orders
-                in total
+                Showing {(data.page - 1) * data.page_size + 1}–
+                {Math.min(data.page * data.page_size, data.total)} of {data.total} matching order
+                {data.total === 1 ? "" : "s"}
               </>
             ) : (
               <>

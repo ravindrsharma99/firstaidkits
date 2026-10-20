@@ -14,7 +14,9 @@ import os
 # Configure the environment BEFORE importing the app so Settings picks it up.
 os.environ["APP_ENV"] = "test"
 os.environ["DEBUG"] = "false"
-os.environ["DATABASE_URL"] = "postgresql+asyncpg://postgres@localhost:5432/firstaidpro_test"
+os.environ["DATABASE_URL"] = os.environ.get(
+    "TEST_DATABASE_URL", "postgresql+asyncpg://postgres@localhost:5432/firstaidpro_test"
+)
 os.environ["USE_MOCK_COURIERS"] = "true"
 os.environ["USE_MOCK_PAYMENTS"] = "true"
 os.environ["SECRET_KEY"] = "test-secret-key"

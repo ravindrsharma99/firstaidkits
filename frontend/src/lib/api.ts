@@ -8,6 +8,7 @@ import type {
   Address,
   AdminApproveReturnInput,
   AdminAssignDeliveryPartnerInput,
+  AdminAuditPage,
   AdminBanner,
   AdminBannerInput,
   AdminCancelOrderInput,
@@ -264,8 +265,30 @@ export const api = {
   adminGstReport: (month?: string) => request<GstReport>(`/admin/reports/gst${qs({ month })}`),
 
   // admin — orders
-  adminOrders: (params: { status?: string; page?: number; page_size?: number } = {}) =>
-    request<AdminOrdersPage>(`/admin/orders${qs(params)}`),
+  adminOrders: (
+    params: {
+      status?: string;
+      q?: string;
+      payment_status?: string;
+      from_date?: string;
+      to_date?: string;
+      delivery_method?: string;
+      page?: number;
+      page_size?: number;
+    } = {}
+  ) => request<AdminOrdersPage>(`/admin/orders${qs(params)}`),
+  /** CSV export — admin only (staff receives 403). Same filters as {@link adminOrders}. */
+  adminExportOrders: (
+    params: {
+      status?: string;
+      q?: string;
+      payment_status?: string;
+      from_date?: string;
+      to_date?: string;
+      delivery_method?: string;
+      limit?: number;
+    } = {}
+  ) => requestText(`/admin/orders-export.csv${qs(params)}`),
   adminUpdateOrderStatus: (
     order_id: string,
     data: {
@@ -402,6 +425,18 @@ export const api = {
     page?: number;
     page_size?: number;
   } = {}) => request<AdminNotificationsPage>(`/admin/notifications${qs(params)}`),
+
+  // admin — privileged-action audit log
+  adminAuditLog: (params: {
+    q?: string;
+    action?: string;
+    entity_type?: string;
+    actor?: string;
+    from_date?: string;
+    to_date?: string;
+    page?: number;
+    page_size?: number;
+  } = {}) => request<AdminAuditPage>(`/admin/audit-log${qs(params)}`),
 
   // admin — warehouses (opening stock / adjustments)
   adminWarehouses: () => request<AdminWarehouse[]>("/admin/warehouses"),

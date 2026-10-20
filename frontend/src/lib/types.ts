@@ -171,15 +171,21 @@ export interface AdminDashboard {
   total_refunds: string;
 }
 
-/** Compact row returned by GET /admin/orders (no customer / payment fields). */
+/** Compact row returned by GET /admin/orders. */
 export interface AdminOrderRow {
   id: string;
   order_number: string;
   status: string;
+  payment_status: string | null;
   total: string;
   delivery_method: string;
   courier: string | null;
   awb: string | null;
+  customer_email: string | null;
+  customer_name: string | null;
+  city: string | null;
+  state: string | null;
+  item_count: number;
   created_at: string;
 }
 
@@ -188,6 +194,7 @@ export interface AdminOrdersPage {
   total: number;
   page: number;
   page_size: number;
+  has_more: boolean;
 }
 
 // ---------------------------------------------------------------------------
@@ -665,6 +672,30 @@ export interface AdminNotificationsPage {
   total: number;
   page: number;
   page_size: number;
+}
+
+/** One row of GET /admin/audit-log. */
+export interface AdminAuditEntry {
+  id: string;
+  created_at: string;
+  actor_id: string | null;
+  actor_email: string | null;
+  actor_name: string | null;
+  action: string;
+  entity_type: string | null;
+  entity_id: string | null;
+  detail: string | null;
+}
+
+export interface AdminAuditPage {
+  items: AdminAuditEntry[];
+  total: number;
+  page: number;
+  page_size: number;
+  /** Distinct action names for the filter dropdown. */
+  actions: string[];
+  /** Distinct entity types for the filter dropdown. */
+  entity_types: string[];
 }
 
 /** One row of GET /prescriptions/pending. */

@@ -169,6 +169,19 @@ Public consumers read `GET /api/v1/site/config`; admins read/write
   default); COD/bank-transfer refunds use `manual: true` and need no gateway
   payment. Payment status moves to `partially_refunded` / `refunded`;
   over-refunding is rejected, and the customer gets the refund notification.
+- **Gateway webhooks** (`POST /api/v1/payments/webhook`) verify the HMAC-SHA256
+  signature over the raw body, store every event (duplicate event ids are
+  ignored) and reject forged payloads with `400`. `payment.captured` confirms an
+  order even if the browser never called `/payments/verify`; `payment.failed`
+  records the reason; `refund.processed` / `refund.failed` settle asynchronous
+  gateway refunds, and a refund issued from the Razorpay dashboard is written
+  into our ledger automatically. Configure the endpoint in Razorpay for
+  `payment.captured`, `payment.failed`, `refund.processed` and `refund.failed`.
+- **Order desk**: `GET /api/v1/admin/orders` supports free-text search (order
+  number, AWB, email, phone, customer name, city, PO number, coupon), status and
+  payment-status filters (comma-separated), a UTC date range and pagination with
+  an accurate `total`. `GET /api/v1/admin/orders-export.csv` downloads the same
+  filtered view as CSV for accounting.
 - **Reports**: `GET /api/v1/admin/reports/sales?days=30` and
   `GET /api/v1/admin/reports/gst?month=YYYY-MM` reconcile against the same
   tax math used by invoices.
@@ -193,7 +206,8 @@ Public consumers read `GET /api/v1/site/config`; admins read/write
 - Corporate/B2B: bulk quote requests, GSTIN validation, credit terms
 - Reviews with mandatory image for 1★/2★, moderation
 - Inventory ledger (reservations, adjustments, low-stock)
-- Admin dashboard: KPIs, order management, shipping config, stock adjustments
+- Admin dashboard: KPIs, order management with search/filters/CSV export,
+  shipping config, stock adjustments
 - Admin control centre: feature flags, payment gateway config, courier provider
   switches, delivery zones, notification audit — all without a redeploy
 - Fulfilment: courier booking with AWB/label, pickup scheduling, live tracking,
@@ -203,8 +217,38 @@ Public consumers read `GET /api/v1/site/config`; admins read/write
 - Returns/RMA: per-line requests, return pickups, restock on receipt, refunds
 - GST tax invoices: per-line tax breakup, sequential per-FY numbering, printable
 
+## 🚢 Production deployment
+
+```bash
+cp .env.compose.example .env.compose      # fill in secrets (never commit it)
+docker compose --env-file .env.compose up -d --build
+```
+
+- **Fail-fast config guard** — with `APP_ENV=production` the API refuses to start
+  with the default `SECRET_KEY`, `DEBUG=true`, localhost-only CORS origins, or
+  live payments enabled without Razorpay keys + a webhook secret. Mock
+  integrations that are left on are logged loudly at startup.
+- **Probes** — `GET /health` (liveness, never touches the DB) and `GET /readyz`
+  (returns `503` when PostgreSQL is unreachable). Both are wired into the
+  container healthchecks, so a rolling deploy waits for a ready database.
+- **Request tracing** — every response carries `X-Request-ID` (honouring an
+  inbound one), logs one line per request with method, path, status, duration and
+  request id, and 500s echo the id back so a support ticket maps to a log line.
+- **Security headers / caching** — `nosniff`, `SAMEORIGIN`, referrer and
+  permissions policies on every response; HSTS over HTTPS in production;
+  `Cache-Control: no-store` for the API (prices, stock and auth must never be
+  cached by a proxy).
+- **Containers** — `backend/Dockerfile` runs as a non-root user, applies
+  Alembic migrations on start (`RUN_MIGRATIONS=false` to disable for multi-replica
+  rollouts) and serves uvicorn behind proxy headers. `frontend/Dockerfile` is a
+  multi-stage Next.js build; the API origin is baked into the `/api/v1` rewrite
+  via `--build-arg BACKEND_URL=…`.
+- **CI** (`.github/workflows/ci.yml`) — on every push/PR: apply the full Alembic
+  migration chain to a fresh PostgreSQL 16, run the backend suite, then typecheck
+  and production-build the frontend.
+
 ## ✅ Tests
 
 ```bash
-cd backend && ./.venv/bin/python -m pytest tests/ -q   # 165 passing
+cd backend && ./.venv/bin/python -m pytest tests/ -q   # 189 passing
 ```

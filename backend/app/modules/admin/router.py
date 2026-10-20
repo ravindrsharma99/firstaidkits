@@ -1,21 +1,22 @@
-from datetime import datetime, timedelta, timezone
+import json
+from datetime import date, datetime, time, timedelta, timezone
 from decimal import Decimal
 
-from fastapi import APIRouter, Depends, Query
-from sqlalchemy import func, select
+from fastapi import APIRouter, Depends, HTTPException, Query
+from sqlalchemy import func, or_, select
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import selectinload
 
 from app.core.database import get_db
 from app.core.deps import require_admin, require_reviewer, require_staff
 from app.models.catalog import Product
-from app.models.enums import OrderStatus, PrescriptionStatus, StockMovementType
+from app.models.enums import OrderStatus, PaymentStatus, PrescriptionStatus, StockMovementType
 from app.models.inventory import Inventory, ProductBatch, StockMovement, Warehouse
 from app.models.order import Order
 from app.models.payment import Payment, Refund
 from app.models.prescription import Prescription
 from app.models.shipping import DeliveryZone
-from app.models.user import User
+from app.models.user import AuditLog, User
 from app.models.marketing import BulkQuoteRequest, Coupon, Notification
 
 router = APIRouter(prefix="/admin", tags=["admin"])
@@ -62,14 +63,250 @@ async def dashboard(db: AsyncSession = Depends(get_db), admin: User = Depends(re
     }
 
 
-@router.get("/orders")
-async def list_orders(db: AsyncSession = Depends(get_db), staff: User = Depends(require_staff), status: str | None = None, page: int = Query(1, ge=1), page_size: int = Query(20, ge=1, le=100)):
-    stmt = select(Order).options(selectinload(Order.items)).order_by(Order.created_at.desc())
+def _order_filters(
+    *,
+    status: str | None,
+    q: str | None,
+    payment_status: str | None,
+    from_date: str | None,
+    to_date: str | None,
+    delivery_method: str | None,
+):
+    """Shared WHERE clauses for the orders list and its CSV export."""
+    conditions = []
     if status:
-        stmt = stmt.where(Order.status == status)
-    items = (await db.execute(stmt.offset((page - 1) * page_size).limit(page_size))).scalars().all()
-    total = (await db.execute(select(func.count()).select_from(Order))).scalar() or 0
-    return {"items": [{"id": o.id, "order_number": o.order_number, "status": o.status, "total": str(o.total), "delivery_method": o.delivery_method, "courier": o.courier_provider, "awb": o.awb, "created_at": o.created_at.isoformat()} for o in items], "total": total, "page": page, "page_size": page_size}
+        values = [row.strip() for row in status.split(",") if row.strip()]
+        valid = {row.value for row in OrderStatus}
+        bad = [row for row in values if row not in valid]
+        if bad:
+            raise HTTPException(status_code=422, detail=f"Unknown order status: {', '.join(bad)}")
+        if values:
+            conditions.append(Order.status.in_(values))
+
+    if payment_status:
+        values = [row.strip() for row in payment_status.split(",") if row.strip()]
+        valid = {row.value for row in PaymentStatus}
+        bad = [row for row in values if row not in valid]
+        if bad:
+            raise HTTPException(status_code=422, detail=f"Unknown payment status: {', '.join(bad)}")
+        if values:
+            conditions.append(
+                select(Payment.id)
+                .where(Payment.order_id == Order.id, Payment.status.in_(values))
+                .exists()
+            )
+
+    if delivery_method:
+        conditions.append(Order.delivery_method == delivery_method)
+
+    if q and q.strip():
+        like = f"%{q.strip().lower()}%"
+        conditions.append(
+            or_(
+                func.lower(Order.order_number).like(like),
+                func.lower(func.coalesce(Order.awb, "")).like(like),
+                func.lower(func.coalesce(Order.guest_email, "")).like(like),
+                func.lower(func.coalesce(User.email, "")).like(like),
+                func.lower(func.coalesce(User.phone, "")).like(like),
+                # Phone/name/city live in the immutable address snapshot.
+                func.lower(func.coalesce(Order.address_snapshot, "")).like(like),
+                func.lower(func.coalesce(Order.po_reference, "")).like(like),
+                func.lower(func.coalesce(Order.coupon_code, "")).like(like),
+            )
+        )
+
+    for raw, is_end in ((from_date, False), (to_date, True)):
+        if not raw:
+            continue
+        try:
+            day = date.fromisoformat(raw)
+        except ValueError:
+            raise HTTPException(status_code=422, detail="Dates must use YYYY-MM-DD.")
+        start = datetime.combine(day, time.min, tzinfo=timezone.utc)
+        if is_end:
+            conditions.append(Order.created_at < start + timedelta(days=1))
+        else:
+            conditions.append(Order.created_at >= start)
+    return conditions
+
+
+def _order_row(order: Order, email: str | None, payment_status: str | None) -> dict:
+    try:
+        address = json.loads(order.address_snapshot or "{}")
+    except json.JSONDecodeError:
+        address = {}
+    return {
+        "id": order.id,
+        "order_number": order.order_number,
+        "status": order.status,
+        "payment_status": payment_status,
+        "total": str(order.total),
+        "delivery_method": order.delivery_method,
+        "courier": order.courier_provider,
+        "awb": order.awb,
+        "customer_email": order.guest_email or email,
+        "customer_name": address.get("full_name"),
+        "city": address.get("city"),
+        "state": address.get("state"),
+        "item_count": len(order.items or []),
+        "created_at": order.created_at.isoformat(),
+    }
+
+
+async def _payment_status_map(db: AsyncSession, order_ids: list[str]) -> dict[str, str]:
+    if not order_ids:
+        return {}
+    rows = (
+        await db.execute(
+            select(Payment.order_id, Payment.status, Payment.created_at)
+            .where(Payment.order_id.in_(order_ids))
+            .order_by(Payment.created_at)
+        )
+    ).all()
+    # Latest payment wins.
+    return {order_id: status for order_id, status, _created in rows}
+
+
+@router.get("/orders")
+async def list_orders(
+    db: AsyncSession = Depends(get_db),
+    staff: User = Depends(require_staff),
+    status: str | None = None,
+    q: str | None = None,
+    payment_status: str | None = None,
+    from_date: str | None = None,
+    to_date: str | None = None,
+    delivery_method: str | None = None,
+    page: int = Query(1, ge=1),
+    page_size: int = Query(20, ge=1, le=100),
+):
+    conditions = _order_filters(
+        status=status,
+        q=q,
+        payment_status=payment_status,
+        from_date=from_date,
+        to_date=to_date,
+        delivery_method=delivery_method,
+    )
+    base = select(Order).outerjoin(User, Order.user_id == User.id)
+    if conditions:
+        base = base.where(*conditions)
+
+    total = (await db.execute(select(func.count()).select_from(base.subquery()))).scalar() or 0
+    rows = (
+        await db.execute(
+            base.add_columns(User.email)
+            .options(selectinload(Order.items))
+            .order_by(Order.created_at.desc())
+            .offset((page - 1) * page_size)
+            .limit(page_size)
+        )
+    ).all()
+    payments = await _payment_status_map(db, [order.id for order, _email in rows])
+    return {
+        "items": [
+            _order_row(order, email, payments.get(order.id)) for order, email in rows
+        ],
+        "total": total,
+        "page": page,
+        "page_size": page_size,
+        "has_more": page * page_size < total,
+    }
+
+
+@router.get("/orders-export.csv")
+async def export_orders(
+    db: AsyncSession = Depends(get_db),
+    admin: User = Depends(require_admin),
+    status: str | None = None,
+    q: str | None = None,
+    payment_status: str | None = None,
+    from_date: str | None = None,
+    to_date: str | None = None,
+    delivery_method: str | None = None,
+    limit: int = Query(5000, ge=1, le=20000),
+):
+    """Download the filtered order list as CSV (accounting / ops hand-off)."""
+    import csv
+    import io
+
+    from fastapi.responses import StreamingResponse
+
+    conditions = _order_filters(
+        status=status,
+        q=q,
+        payment_status=payment_status,
+        from_date=from_date,
+        to_date=to_date,
+        delivery_method=delivery_method,
+    )
+    base = select(Order).outerjoin(User, Order.user_id == User.id)
+    if conditions:
+        base = base.where(*conditions)
+    rows = (
+        await db.execute(
+            base.add_columns(User.email)
+            .options(selectinload(Order.items))
+            .order_by(Order.created_at.desc())
+            .limit(limit)
+        )
+    ).all()
+    payments = await _payment_status_map(db, [order.id for order, _email in rows])
+
+    buffer = io.StringIO()
+    writer = csv.writer(buffer)
+    writer.writerow(
+        [
+            "Order number",
+            "Created at",
+            "Status",
+            "Payment status",
+            "Customer",
+            "Email",
+            "City",
+            "State",
+            "Items",
+            "Subtotal",
+            "Discount",
+            "Shipping",
+            "COD fee",
+            "Tax",
+            "Total",
+            "Delivery method",
+            "Courier",
+            "AWB",
+        ]
+    )
+    for order, email in rows:
+        row = _order_row(order, email, payments.get(order.id))
+        writer.writerow(
+            [
+                row["order_number"],
+                row["created_at"],
+                row["status"],
+                row["payment_status"] or "",
+                row["customer_name"] or "",
+                row["customer_email"] or "",
+                row["city"] or "",
+                row["state"] or "",
+                row["item_count"],
+                f"{order.subtotal:.2f}",
+                f"{order.discount_amount:.2f}",
+                f"{order.shipping_charge:.2f}",
+                f"{order.cod_fee:.2f}",
+                f"{order.tax_amount:.2f}",
+                f"{order.total:.2f}",
+                order.delivery_method,
+                order.courier_provider or "",
+                order.awb or "",
+            ]
+        )
+    stamp = datetime.now(timezone.utc).strftime("%Y%m%d-%H%M")
+    return StreamingResponse(
+        iter([buffer.getvalue()]),
+        media_type="text/csv; charset=utf-8",
+        headers={"Content-Disposition": f'attachment; filename="firstaidpro-orders-{stamp}.csv"'},
+    )
 
 
 @router.post("/orders/{order_id}/status")
@@ -119,6 +356,98 @@ async def update_order_status(order_id: str, payload: dict, db: AsyncSession = D
 
         logging.getLogger("firstaidpro").exception("order status notification failed safely")
     return {"id": order.id, "status": order.status}
+
+
+@router.get("/audit-log")
+async def list_audit_log(
+    db: AsyncSession = Depends(get_db),
+    admin: User = Depends(require_admin),
+    q: str | None = None,
+    action: str | None = None,
+    entity_type: str | None = None,
+    actor: str | None = None,
+    from_date: str | None = None,
+    to_date: str | None = None,
+    page: int = Query(1, ge=1),
+    page_size: int = Query(50, ge=1, le=200),
+):
+    """Read the admin audit trail: who changed what, when.
+
+    Every privileged action (settings, catalogue, orders, refunds, returns,
+    dispatch, users) writes an ``audit_logs`` row — this is the read side.
+    """
+    conditions = []
+    if action:
+        values = [row.strip() for row in action.split(",") if row.strip()]
+        if values:
+            conditions.append(AuditLog.action.in_(values))
+    if entity_type:
+        conditions.append(AuditLog.entity_type == entity_type)
+    if actor:
+        conditions.append(
+            or_(AuditLog.actor_id == actor, func.lower(func.coalesce(User.email, "")) == actor.lower())
+        )
+    if q and q.strip():
+        like = f"%{q.strip().lower()}%"
+        conditions.append(
+            or_(
+                func.lower(AuditLog.action).like(like),
+                func.lower(func.coalesce(AuditLog.detail, "")).like(like),
+                func.lower(func.coalesce(AuditLog.entity_type, "")).like(like),
+                func.lower(func.coalesce(AuditLog.entity_id, "")).like(like),
+                func.lower(func.coalesce(User.email, "")).like(like),
+                func.lower(func.coalesce(User.full_name, "")).like(like),
+            )
+        )
+    for raw, is_end in ((from_date, False), (to_date, True)):
+        if not raw:
+            continue
+        try:
+            day = date.fromisoformat(raw)
+        except ValueError:
+            raise HTTPException(status_code=422, detail="Dates must use YYYY-MM-DD.")
+        start = datetime.combine(day, time.min, tzinfo=timezone.utc)
+        conditions.append(AuditLog.created_at < start + timedelta(days=1) if is_end else AuditLog.created_at >= start)
+
+    base = select(AuditLog).outerjoin(User, AuditLog.actor_id == User.id)
+    if conditions:
+        base = base.where(*conditions)
+    total = (await db.execute(select(func.count()).select_from(base.subquery()))).scalar() or 0
+    rows = (
+        await db.execute(
+            base.add_columns(User.email, User.full_name)
+            .order_by(AuditLog.created_at.desc())
+            .offset((page - 1) * page_size)
+            .limit(page_size)
+        )
+    ).all()
+
+    actions = (await db.execute(select(AuditLog.action).distinct().order_by(AuditLog.action))).scalars().all()
+    entity_types = (
+        await db.execute(select(AuditLog.entity_type).distinct().order_by(AuditLog.entity_type))
+    ).scalars().all()
+
+    return {
+        "items": [
+            {
+                "id": row.id,
+                "created_at": row.created_at.isoformat(),
+                "actor_id": row.actor_id,
+                "actor_email": email,
+                "actor_name": name,
+                "action": row.action,
+                "entity_type": row.entity_type,
+                "entity_id": row.entity_id,
+                "detail": row.detail,
+            }
+            for row, email, name in rows
+        ],
+        "total": total,
+        "page": page,
+        "page_size": page_size,
+        "actions": list(actions),
+        "entity_types": list(entity_types),
+    }
 
 
 @router.get("/warehouses")
