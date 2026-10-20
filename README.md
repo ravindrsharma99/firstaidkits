@@ -3,7 +3,7 @@
 India-focused first-aid-kit e-commerce platform.
 
 **Backend:** Python FastAPI (async SQLAlchemy 2, Alembic, PostgreSQL, Redis, Celery)
-**Frontend:** Next.js 14 (App Router) · TypeScript · Tailwind CSS · TanStack Query · React Hook Form
+**Frontend:** Next.js 15.5 (App Router) · React 19 · TypeScript · Tailwind CSS · TanStack Query · React Hook Form
 
 ---
 
@@ -59,6 +59,22 @@ npm run dev                     # http://localhost:3000, proxies /api/v1 -> :800
 cd backend
 python -m pytest tests/ -q
 ```
+
+### Imagery
+
+Catalogue photography lives in `frontend/public/images/`:
+
+```bash
+backend/.venv/bin/python scripts/generate_real_images.py   # photoreal product + category shots
+backend/.venv/bin/python scripts/compose_banners.py        # hero / emergency composites
+backend/.venv/bin/python scripts/update_real_images.py     # point an existing DB at the new files
+```
+
+The product photos are AI-generated (Flux, via Pollinations) with one consistent
+studio-white style, so no third-party licence or attribution is involved. The
+generator is resumable, respects the provider's free-tier pacing and crops the
+provider watermark; the flat `.svg` illustrations remain in the repo as a
+fallback. Re-run the same command to fill in any images that failed.
 
 ## 🔑 Dev accounts (seeded)
 
@@ -219,6 +235,14 @@ Public consumers read `GET /api/v1/site/config`; admins read/write
 
 ## 🚢 Production deployment
 
+**Managed stack (Supabase + Render + Cloudflare):** see
+[`DEPLOYMENT.md`](DEPLOYMENT.md) and [`render.yaml`](render.yaml). The API
+deploys as-is; the storefront is wired for Cloudflare Workers via OpenNext
+(`frontend/wrangler.jsonc`, `cf:*` scripts). Env template:
+[`.env.production.example`](.env.production.example).
+
+**Self-hosted:**
+
 ```bash
 cp .env.compose.example .env.compose      # fill in secrets (never commit it)
 docker compose --env-file .env.compose up -d --build
@@ -238,6 +262,11 @@ docker compose --env-file .env.compose up -d --build
   permissions policies on every response; HSTS over HTTPS in production;
   `Cache-Control: no-store` for the API (prices, stock and auth must never be
   cached by a proxy).
+- **Brute-force protection** — sliding-window limits on `/auth/login`
+  (per IP *and* per account), `/auth/register` and `/auth/refresh`, answering
+  `429` with `Retry-After`. Limits are environment-tunable
+  (`LOGIN_RATE_LIMIT_PER_MINUTE`, `LOGIN_ACCOUNT_RATE_LIMIT`, …) and the state is
+  per-process — put a shared limiter at the edge when running many replicas.
 - **Containers** — `backend/Dockerfile` runs as a non-root user, applies
   Alembic migrations on start (`RUN_MIGRATIONS=false` to disable for multi-replica
   rollouts) and serves uvicorn behind proxy headers. `frontend/Dockerfile` is a
@@ -250,5 +279,5 @@ docker compose --env-file .env.compose up -d --build
 ## ✅ Tests
 
 ```bash
-cd backend && ./.venv/bin/python -m pytest tests/ -q   # 189 passing
+cd backend && ./.venv/bin/python -m pytest tests/ -q   # 201 passing
 ```

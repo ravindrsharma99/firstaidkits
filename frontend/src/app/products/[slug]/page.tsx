@@ -2,7 +2,7 @@
 
 import { useEffect, useMemo, useState } from "react";
 import Link from "next/link";
-import { useRouter } from "next/navigation";
+import { useParams, useRouter } from "next/navigation";
 import Image from "next/image";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import {
@@ -81,8 +81,10 @@ function Stars({ value, size = "h-4 w-4" }: { value: number; size?: string }) {
   );
 }
 
-export default function ProductDetailPage({ params }: { params: { slug: string } }) {
-  const { slug } = params;
+export default function ProductDetailPage() {
+  // Next.js 15 hands dynamic params to client pages as a promise, so read them
+  // with useParams() like the admin detail pages do.
+  const { slug } = useParams<{ slug: string }>();
   const router = useRouter();
   const qc = useQueryClient();
   const { toast } = useToast();

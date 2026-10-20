@@ -1,0 +1,19 @@
+{
+  "$schema": "./node_modules/wrangler/config-schema.json",
+  "name": "firstaidpro-web",
+  "main": ".open-next/worker.js",
+  "compatibility_date": "2026-10-20",
+  "compatibility_flags": ["nodejs_compat"],
+  "assets": {
+    "directory": ".open-next/assets",
+    "binding": "ASSETS"
+  },
+  "observability": {
+    "enabled": true
+  },
+  "vars": {
+    // Runtime value only. The /api/v1 rewrite is baked in at build time from
+    // the BACKEND_URL build environment variable — set that in Workers Builds.
+    "BACKEND_URL": "https://firstaidpro-api.onrender.com"
+  }
+}

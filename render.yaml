@@ -1,0 +1,115 @@
+# Render Blueprint — FirstAid Pro API (FastAPI) on Supabase Postgres.
+#
+#   1. Push this repo to GitHub.
+#   2. Render → New → Blueprint → pick the repo (root directory: repo root).
+#   3. Fill in the `sync: false` secrets when prompted (DATABASE_URL, CORS_ORIGINS).
+#   4. The Docker entrypoint runs `alembic upgrade head` before starting uvicorn.
+#
+# The storefront is deployed separately (Cloudflare Workers) — see DEPLOYMENT.md.
+services:
+  - type: web
+    name: firstaidpro-api
+    runtime: docker
+    dockerfilePath: ./backend/Dockerfile
+    dockerContext: ./backend
+    plan: starter # free instances sleep after 15 min and cold-start in ~50s
+    region: singapore # closest Render region to India
+    healthCheckPath: /health
+    autoDeploy: true
+    envVars:
+      - key: APP_ENV
+        value: production
+      - key: DEBUG
+        value: "false"
+      # Render generates a strong value on first deploy.
+      - key: SECRET_KEY
+        generateValue: true
+      # Supabase → Project Settings → Database → Connection string.
+      # Prefer the session pooler (:5432) + ?sslmode=require. The transaction
+      # pooler (:6543) also works — app/core/database.py disables asyncpg's
+      # prepared-statement cache automatically for port 6543.
+      - key: DATABASE_URL
+        sync: false
+      # JSON array — every storefront origin that may call the API.
+      - key: CORS_ORIGINS
+        sync: false
+      - key: RUN_MIGRATIONS
+        value: "true"
+      - key: RATE_LIMIT_ENABLED
+        value: "true"
+      - key: FREE_SHIPPING_THRESHOLD
+        value: "400.00"
+
+      # Start with mocks so the deploy succeeds before gateway onboarding.
+      # Flip to false once the real keys below are set.
+      - key: USE_MOCK_PAYMENTS
+        value: "true"
+      - key: USE_MOCK_COURIERS
+        value: "true"
+      - key: MOCK_NOTIFICATIONS
+        value: "true"
+      - key: NOTIFICATIONS_ENABLED
+        value: "false"
+
+      # Set when going live (USE_MOCK_PAYMENTS=false requires all three).
+      - key: RAZORPAY_KEY_ID
+        sync: false
+      - key: RAZORPAY_KEY_SECRET
+        sync: false
+      - key: RAZORPAY_WEBHOOK_SECRET
+        sync: false
+
+      # Couriers (USE_MOCK_COURIERS=false).
+      - key: SHIPROCKET_EMAIL
+        sync: false
+      - key: SHIPROCKET_PASSWORD
+        sync: false
+      - key: DELHIVERY_TOKEN
+        sync: false
+      - key: DELHIVERY_CLIENT
+        sync: false
+      - key: BORZO_API_KEY
+        sync: false
+
+      # Transactional email / SMS (MOCK_NOTIFICATIONS=false).
+      - key: SMTP_HOST
+        sync: false
+      - key: SMTP_PORT
+        value: "587"
+      - key: SMTP_USER
+        sync: false
+      - key: SMTP_PASSWORD
+        sync: false
+      - key: SMTP_FROM
+        sync: false
+      - key: MSG91_API_KEY
+        sync: false
+      - key: MSG91_SENDER_ID
+        sync: false
+
+      # Private uploads (prescriptions, labels).
+      - key: S3_ENDPOINT_URL
+        sync: false
+      - key: S3_ACCESS_KEY
+        sync: false
+      - key: S3_SECRET_KEY
+        sync: false
+      - key: S3_BUCKET
+        value: firstaidpro-private
+
+# ---------------------------------------------------------------------------
+# Optional: host the Next.js storefront on Render instead of Cloudflare
+# Workers (useful while the app is still on Next.js 14). Uncomment, set the
+# real API URL, then point a Cloudflare CNAME at the service for CDN/WAF.
+# ---------------------------------------------------------------------------
+#  - type: web
+#    name: firstaidpro-web
+#    runtime: docker
+#    dockerfilePath: ./frontend/Dockerfile
+#    dockerContext: ./frontend
+#    plan: starter
+#    region: singapore
+#    healthCheckPath: /health
+#    envVars:
+#      - key: BACKEND_URL
+#        value: https://firstaidpro-api.onrender.com
