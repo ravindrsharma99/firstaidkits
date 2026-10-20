@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useForm } from "react-hook-form";
@@ -8,16 +8,24 @@ import { z } from "zod";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import {
   AlertCircle,
+  Check,
   ClipboardList,
+  Copy,
+  Download,
   FileText,
+  Loader2,
   LogOut,
   MapPin,
   Package,
   Plus,
+  RotateCcw,
   ShieldCheck,
+  Truck,
   UserRound,
+  X,
 } from "lucide-react";
-import { api } from "@/lib/api";
+import { api, ApiError } from "@/lib/api";
+import type { Order } from "@/lib/types";
 import { useAuth } from "@/lib/auth";
 import { formatINR, cn } from "@/lib/utils";
 import { Button } from "@/components/ui/button";
@@ -64,10 +72,49 @@ const STATUS_BADGE: Record<string, "success" | "warning" | "destructive" | "info
   pending: "warning",
   clarification_required: "info",
   approved: "success",
+  // returns (RMA)
+  return_requested: "warning",
+  requested: "warning",
+  pickup_scheduled: "info",
+  received: "success",
+  refunded: "success",
 };
 
 const titleCase = (v: string) => v.replace(/_/g, " ").replace(/\b\w/g, (c) => c.toUpperCase());
 const fmtDate = (v?: string | null) => (v ? new Date(v).toLocaleDateString("en-IN", { day: "numeric", month: "short", year: "numeric" }) : "");
+
+/** Courier codes are snake_case in the API — show a friendly partner name. */
+const COURIER_LABELS: Record<string, string> = {
+  delhivery: "Delhivery",
+  inhouse: "In-house rider",
+  ecom_express: "Ecom Express",
+  bluedart: "Blue Dart",
+  dtdc: "DTDC",
+  xpressbees: "XpressBees",
+  shadowfax: "Shadowfax",
+  ekart: "Ekart",
+  fedex: "FedEx",
+  indiapost: "India Post",
+  shiprocket: "Shiprocket",
+};
+const courierLabel = (code: string) => COURIER_LABELS[code] ?? titleCase(code);
+
+/** Orders in these states can still be sent back. */
+const RETURNABLE_STATUSES = new Set(["shipped", "in_transit", "out_for_delivery", "delivered", "return_requested"]);
+
+const selectClass =
+  "h-10 w-full rounded-md border border-input bg-background px-3 py-2 text-sm ring-offset-background focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 disabled:opacity-60";
+const textareaClass =
+  "min-h-[90px] w-full rounded-md border border-input bg-background px-3 py-2 text-sm ring-offset-background placeholder:text-muted-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 disabled:opacity-60";
+const labelClass = "mb-1.5 block text-sm font-medium";
+const inlineErrorClass =
+  "rounded-md border border-alert-500/40 bg-alert-500/5 px-3 py-2 text-xs text-alert-600";
+
+function errorMessage(err: unknown, fallback: string): string {
+  if (err instanceof ApiError) return err.message;
+  if (err instanceof Error && err.message) return err.message;
+  return fallback;
+}
 
 const addressSchema = z.object({
   full_name: z.string().trim().min(2, "Enter the full name"),
@@ -133,6 +180,46 @@ export default function AccountPage() {
 /* ------------------------------------------------------------------ orders */
 function OrdersTab() {
   const { data, isLoading, isError, refetch } = useQuery({ queryKey: ["orders"], queryFn: () => api.orders(1) });
+  const { toast } = useToast();
+  const [invoiceFor, setInvoiceFor] = useState<string | null>(null);
+  const [returnFor, setReturnFor] = useState<Order | null>(null);
+  const [copiedAwb, setCopiedAwb] = useState<string | null>(null);
+
+  const copyAwb = async (awb: string) => {
+    try {
+      await navigator.clipboard.writeText(awb);
+      setCopiedAwb(awb);
+      setTimeout(() => setCopiedAwb((current) => (current === awb ? null : current)), 2000);
+      toast(`Tracking id ${awb} copied.`, "success");
+    } catch {
+      toast("Could not copy the tracking id.", "error");
+    }
+  };
+
+  const downloadInvoice = async (order: Order) => {
+    setInvoiceFor(order.id);
+    try {
+      const html = await api.myInvoiceHtml(order.id);
+      const url = URL.createObjectURL(new Blob([html], { type: "text/html" }));
+      const win = window.open(url, "_blank");
+      if (!win) {
+        URL.revokeObjectURL(url);
+        toast("Allow pop-ups for this site to open your invoice.", "error");
+        return;
+      }
+      // The new tab needs a moment to load the document before the blob is freed.
+      setTimeout(() => URL.revokeObjectURL(url), 60_000);
+    } catch (err) {
+      toast(
+        err instanceof ApiError && err.status === 409
+          ? "Your invoice is available once the order is confirmed."
+          : errorMessage(err, "Could not load your invoice."),
+        "error"
+      );
+    } finally {
+      setInvoiceFor(null);
+    }
+  };
 
   if (isLoading) return <div className="space-y-3">{Array.from({ length: 3 }).map((_, i) => <div key={i} className="h-32 skeleton" />)}</div>;
   if (isError) {
@@ -159,28 +246,357 @@ function OrdersTab() {
 
   return (
     <div className="space-y-3">
-      {orders.map((o) => (
-        <Card key={o.id}>
-          <CardContent className="p-4">
-            <div className="flex flex-wrap items-start justify-between gap-3">
-              <div>
-                <div className="flex flex-wrap items-center gap-2">
-                  <p className="font-semibold">{o.order_number}</p>
-                  <Badge variant={STATUS_BADGE[o.status] ?? "info"}>{titleCase(o.status)}</Badge>
+      {orders.map((o) => {
+        const canReturn = RETURNABLE_STATUSES.has(o.status);
+        return (
+          <Card key={o.id}>
+            <CardContent className="p-4">
+              <div className="flex flex-wrap items-start justify-between gap-3">
+                <div className="min-w-0">
+                  <div className="flex flex-wrap items-center gap-2">
+                    <p className="font-semibold">{o.order_number}</p>
+                    <Badge variant={STATUS_BADGE[o.status] ?? "info"}>{titleCase(o.status)}</Badge>
+                  </div>
+                  <p className="mt-1 text-xs text-muted-foreground">Placed on {fmtDate(o.created_at)} · {o.items.length} item{o.items.length === 1 ? "" : "s"}</p>
+                  <p className="mt-1 line-clamp-1 text-sm text-muted-foreground">{o.items.map((i) => `${i.product_name} × ${i.quantity}`).join(", ")}</p>
+
+                  {(o.courier_provider || o.awb) && (
+                    <div className="mt-2 flex flex-wrap items-center gap-x-3 gap-y-1.5 text-xs text-muted-foreground">
+                      {o.courier_provider && (
+                        <span className="inline-flex items-center gap-1.5">
+                          <Truck className="h-3.5 w-3.5" /> {courierLabel(o.courier_provider)}
+                        </span>
+                      )}
+                      {o.awb && (
+                        <span className="inline-flex items-center gap-1">
+                          <span>AWB</span>
+                          <code className="rounded bg-muted px-1.5 py-0.5 font-mono text-[11px] text-foreground">{o.awb}</code>
+                          <button
+                            type="button"
+                            onClick={() => copyAwb(o.awb!)}
+                            aria-label={`Copy AWB ${o.awb}`}
+                            title="Copy tracking id"
+                            className="rounded p-1 transition-colors hover:bg-muted hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand-500"
+                          >
+                            {copiedAwb === o.awb ? <Check className="h-3.5 w-3.5 text-heal-600" /> : <Copy className="h-3.5 w-3.5" />}
+                          </button>
+                        </span>
+                      )}
+                      {o.estimated_delivery && <span>ETA {fmtDate(o.estimated_delivery)}</span>}
+                    </div>
+                  )}
                 </div>
-                <p className="mt-1 text-xs text-muted-foreground">Placed on {fmtDate(o.created_at)} · {o.items.length} item{o.items.length === 1 ? "" : "s"}</p>
-                <p className="mt-1 line-clamp-1 text-sm text-muted-foreground">{o.items.map((i) => `${i.product_name} × ${i.quantity}`).join(", ")}</p>
+                <div className="text-right">
+                  <p className="text-lg font-bold">{formatINR(o.total)}</p>
+                </div>
               </div>
-              <div className="text-right">
-                <p className="text-lg font-bold">{formatINR(o.total)}</p>
-                <Button asChild size="sm" variant="outline" className="mt-2">
+
+              <div className="mt-3 flex flex-wrap gap-2 border-t pt-3">
+                <Button asChild size="sm" variant="outline">
                   <Link href={`/track?order_id=${o.id}`}>Track order</Link>
                 </Button>
+                <Button size="sm" variant="outline" onClick={() => downloadInvoice(o)} disabled={invoiceFor === o.id}>
+                  {invoiceFor === o.id ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <Download className="h-3.5 w-3.5" />}
+                  Invoice
+                </Button>
+                {canReturn && (
+                  <Button size="sm" variant="outline" onClick={() => setReturnFor(o)}>
+                    <RotateCcw className="h-3.5 w-3.5" /> Return
+                  </Button>
+                )}
               </div>
+            </CardContent>
+          </Card>
+        );
+      })}
+
+      {returnFor && <ReturnDialog order={returnFor} onClose={() => setReturnFor(null)} />}
+    </div>
+  );
+}
+
+/* ----------------------------------------------------------- return dialog */
+function ReturnDialog({ order, onClose }: { order: Order; onClose: () => void }) {
+  const qc = useQueryClient();
+  const { toast } = useToast();
+  const [itemId, setItemId] = useState("");
+  const [qty, setQty] = useState(1);
+  const [resolution, setResolution] = useState<"refund" | "replace">("refund");
+  const [reason, setReason] = useState("");
+  const [submitting, setSubmitting] = useState(false);
+  const [formError, setFormError] = useState<string | null>(null);
+
+  const returnableQ = useQuery({
+    queryKey: ["orders", order.id, "returnable"],
+    queryFn: () => api.myReturnableItems(order.id),
+  });
+  const returnsQ = useQuery({
+    queryKey: ["orders", order.id, "returns"],
+    queryFn: () => api.myReturns(order.id),
+  });
+
+  const returnableItems = (returnableQ.data?.items ?? []).filter((item) => item.returnable_quantity > 0);
+  const selected = returnableItems.find((item) => item.order_item_id === itemId) ?? null;
+
+  useEffect(() => {
+    if (returnableItems.length === 0) {
+      if (itemId) setItemId("");
+      return;
+    }
+    if (!returnableItems.some((item) => item.order_item_id === itemId)) {
+      setItemId(returnableItems[0].order_item_id);
+      setQty(1);
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [returnableQ.data]);
+
+  const chooseItem = (nextId: string) => {
+    setItemId(nextId);
+    setQty(1);
+  };
+
+  const changeQty = (value: number) => {
+    const max = selected?.returnable_quantity ?? 1;
+    setQty(Math.min(Math.max(1, Number.isFinite(value) ? Math.floor(value) : 1), max));
+  };
+
+  const submit = async (event: React.FormEvent<HTMLFormElement>) => {
+    event.preventDefault();
+    if (!selected) {
+      setFormError("Select an item to return.");
+      return;
+    }
+    const trimmed = reason.trim();
+    if (trimmed.length < 3) {
+      setFormError("Please tell us why you are returning this item (at least 3 characters).");
+      return;
+    }
+    setSubmitting(true);
+    setFormError(null);
+    try {
+      const result = await api.requestReturn(order.id, {
+        order_item_id: selected.order_item_id,
+        quantity: qty,
+        reason: trimmed,
+        resolution,
+      });
+      toast(`Return ${result.return_number} requested. We'll email you the next steps.`, "success");
+      qc.invalidateQueries({ queryKey: ["orders"] });
+      qc.invalidateQueries({ queryKey: ["orders", order.id, "returnable"] });
+      qc.invalidateQueries({ queryKey: ["orders", order.id, "returns"] });
+      onClose();
+    } catch (err) {
+      setFormError(errorMessage(err, "Could not submit your return request."));
+      setSubmitting(false);
+    }
+  };
+
+  const existingReturns = returnsQ.data?.items ?? [];
+
+  return (
+    <Dialog
+      title="Request a return"
+      description={`Return an item from ${order.order_number}.`}
+      onClose={() => {
+        if (!submitting) onClose();
+      }}
+    >
+      {returnableQ.isLoading ? (
+        <div className="space-y-2" aria-busy="true" aria-label="Checking returnable items">
+          <div className="h-9 skeleton" />
+          <div className="h-9 skeleton" />
+        </div>
+      ) : returnableQ.isError ? (
+        <div className="space-y-2">
+          <p className={inlineErrorClass}>{errorMessage(returnableQ.error, "Could not load the returnable items for this order.")}</p>
+          <Button size="sm" variant="outline" onClick={() => returnableQ.refetch()}>Retry</Button>
+        </div>
+      ) : returnableQ.data && !returnableQ.data.can_request ? (
+        <p className={inlineErrorClass}>
+          This order is {titleCase(returnableQ.data.order.status)} and can no longer be returned.
+        </p>
+      ) : returnableItems.length === 0 ? (
+        <p className={inlineErrorClass}>
+          Every item on this order has already been returned, so there is nothing left to return.
+        </p>
+      ) : (
+        <form onSubmit={submit} className="space-y-4" noValidate>
+          {formError && (
+            <p role="alert" className={cn(inlineErrorClass, "flex items-start gap-2")}>
+              <AlertCircle className="mt-0.5 h-3.5 w-3.5 shrink-0" />
+              <span>{formError}</span>
+            </p>
+          )}
+
+          <div>
+            <label htmlFor="return-item" className={labelClass}>Item</label>
+            <select
+              id="return-item"
+              className={selectClass}
+              value={itemId}
+              onChange={(e) => chooseItem(e.target.value)}
+              disabled={submitting}
+            >
+              {returnableItems.map((item) => (
+                <option key={item.order_item_id} value={item.order_item_id}>
+                  {item.product_name}
+                  {item.sku ? ` (${item.sku})` : ""} · {item.returnable_quantity} returnable
+                </option>
+              ))}
+            </select>
+          </div>
+
+          <div className="grid gap-3 sm:grid-cols-2">
+            <div>
+              <label htmlFor="return-qty" className={labelClass}>Quantity</label>
+              <Input
+                id="return-qty"
+                type="number"
+                min={1}
+                max={selected?.returnable_quantity ?? 1}
+                value={qty}
+                onChange={(e) => changeQty(Number(e.target.value))}
+                disabled={submitting}
+              />
+              <p className="mt-1 text-[11px] text-muted-foreground">
+                {selected?.returnable_quantity ?? 0} of {selected?.ordered_quantity ?? 0} unit(s) can be returned.
+              </p>
             </div>
-          </CardContent>
-        </Card>
-      ))}
+            <div>
+              <label htmlFor="return-resolution" className={labelClass}>Resolution</label>
+              <select
+                id="return-resolution"
+                className={selectClass}
+                value={resolution}
+                onChange={(e) => setResolution(e.target.value as "refund" | "replace")}
+                disabled={submitting}
+              >
+                <option value="refund">Refund</option>
+                <option value="replace">Replacement</option>
+              </select>
+            </div>
+          </div>
+
+          <div>
+            <div className="flex items-center justify-between gap-3">
+              <label htmlFor="return-reason" className={labelClass}>
+                Reason <span className="text-alert-600">*</span>
+              </label>
+              <span className="mb-1.5 text-[11px] text-muted-foreground">{reason.trim().length}/3</span>
+            </div>
+            <textarea
+              id="return-reason"
+              className={textareaClass}
+              value={reason}
+              onChange={(e) => setReason(e.target.value)}
+              placeholder="Tell us what went wrong with this item."
+              required
+              minLength={3}
+              disabled={submitting}
+            />
+          </div>
+
+          <div className="flex flex-wrap gap-2 border-t pt-3">
+            <Button type="submit" disabled={submitting || reason.trim().length < 3}>
+              {submitting ? <Loader2 className="h-4 w-4 animate-spin" /> : <RotateCcw className="h-4 w-4" />}
+              {submitting ? "Submitting…" : "Submit return"}
+            </Button>
+            <Button type="button" variant="ghost" onClick={onClose} disabled={submitting}>
+              Cancel
+            </Button>
+          </div>
+        </form>
+      )}
+
+      <div className="mt-4 border-t pt-3">
+        <p className="text-sm font-medium">Your return requests</p>
+        {returnsQ.isLoading ? (
+          <div className="mt-2 space-y-2" aria-busy="true" aria-label="Loading return requests">
+            <div className="h-6 skeleton" />
+            <div className="h-6 skeleton" />
+          </div>
+        ) : returnsQ.isError ? (
+          <p className="mt-1 text-xs text-muted-foreground">Could not load previous returns for this order.</p>
+        ) : existingReturns.length === 0 ? (
+          <p className="mt-1 text-xs text-muted-foreground">No returns have been raised for this order yet.</p>
+        ) : (
+          <ul className="mt-2 space-y-2">
+            {existingReturns.map((r) => (
+              <li key={r.id} className="flex flex-wrap items-center justify-between gap-2 rounded-lg border p-2.5 text-xs">
+                <div className="min-w-0">
+                  <p className="font-medium">{r.return_number}</p>
+                  <p className="mt-0.5 text-muted-foreground">{r.item.product_name} × {r.quantity}</p>
+                </div>
+                <div className="flex items-center gap-2">
+                  <Badge variant={STATUS_BADGE[r.status] ?? "info"}>{titleCase(r.status)}</Badge>
+                  {r.refund_amount && <span className="font-medium">{formatINR(r.refund_amount)}</span>}
+                </div>
+              </li>
+            ))}
+          </ul>
+        )}
+      </div>
+    </Dialog>
+  );
+}
+
+/* ----------------------------------------------------------------- dialog */
+function Dialog({
+  title,
+  description,
+  onClose,
+  children,
+}: {
+  title: string;
+  description?: string;
+  onClose: () => void;
+  children: React.ReactNode;
+}) {
+  const ref = useRef<HTMLDivElement>(null);
+
+  useEffect(() => {
+    ref.current?.focus();
+  }, []);
+
+  useEffect(() => {
+    const onKeyDown = (event: KeyboardEvent) => {
+      if (event.key === "Escape") onClose();
+    };
+    window.addEventListener("keydown", onKeyDown);
+    return () => window.removeEventListener("keydown", onKeyDown);
+  }, [onClose]);
+
+  return (
+    <div
+      className="fixed inset-0 z-50 flex items-start justify-center overflow-y-auto bg-black/40 p-4 py-10"
+      role="presentation"
+      onClick={onClose}
+    >
+      <div
+        ref={ref}
+        tabIndex={-1}
+        role="dialog"
+        aria-modal="true"
+        aria-labelledby="return-dialog-title"
+        className="w-full max-w-lg rounded-xl border bg-white shadow-xl focus:outline-none"
+        onClick={(e) => e.stopPropagation()}
+      >
+        <div className="flex items-start justify-between gap-3 border-b p-4">
+          <div>
+            <h2 id="return-dialog-title" className="font-semibold">{title}</h2>
+            {description && <p className="mt-1 text-xs text-muted-foreground">{description}</p>}
+          </div>
+          <button
+            type="button"
+            onClick={onClose}
+            aria-label="Close dialog"
+            className="rounded-md p-1 text-muted-foreground transition-colors hover:bg-muted hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand-500"
+          >
+            <X className="h-4 w-4" />
+          </button>
+        </div>
+        <div className="p-4">{children}</div>
+      </div>
     </div>
   );
 }

@@ -12,7 +12,9 @@ import {
   ArrowLeft,
   Ban,
   CalendarClock,
+  Check,
   ClipboardList,
+  Copy,
   CreditCard,
   ExternalLink,
   FileText,
@@ -151,6 +153,44 @@ function Dialog({
   );
 }
 
+/** Mirrors backend app/models/enums.py :: OrderStatus */
+const ORDER_STATUSES = [
+  "placed",
+  "payment_confirmed",
+  "prescription_pending",
+  "confirmed",
+  "processing",
+  "packed",
+  "ready_for_pickup",
+  "shipped",
+  "in_transit",
+  "out_for_delivery",
+  "delivered",
+  "delivery_failed",
+  "return_requested",
+  "returned",
+  "cancelled",
+] as const;
+
+/** Statuses where picking "shipped" should also attach a partner + AWB. */
+const PRE_SHIPMENT_STATUSES = new Set([
+  "placed",
+  "payment_confirmed",
+  "confirmed",
+  "processing",
+  "packed",
+  "ready_for_pickup",
+]);
+
+function toDateInputValue(value: string | null | undefined): string {
+  if (!value) return "";
+  if (/^\d{4}-\d{2}-\d{2}/.test(value)) return value.slice(0, 10);
+  const date = new Date(value);
+  if (Number.isNaN(date.getTime())) return "";
+  const offset = date.getTimezoneOffset();
+  return new Date(date.getTime() - offset * 60_000).toISOString().slice(0, 10);
+}
+
 /** Statuses the backend counts as a captured payment (refundable money). */
 const CAPTURED_PAYMENT_STATUSES = new Set(["captured", "partially_refunded", "refunded"]);
 
@@ -189,6 +229,17 @@ export default function AdminOrderWorkspacePage() {
   const [bookError, setBookError] = useState<string | null>(null);
   const [bookBusy, setBookBusy] = useState(false);
 
+  const [deliveryOpen, setDeliveryOpen] = useState(false);
+  const [deliveryPartner, setDeliveryPartner] = useState("");
+  const [deliveryCustom, setDeliveryCustom] = useState("");
+  const [deliveryAwb, setDeliveryAwb] = useState("");
+  const [deliveryEta, setDeliveryEta] = useState("");
+  const [deliveryStatus, setDeliveryStatus] = useState("");
+  const [deliveryNote, setDeliveryNote] = useState("");
+  const [deliveryError, setDeliveryError] = useState<string | null>(null);
+  const [deliveryBusy, setDeliveryBusy] = useState(false);
+  const [copiedAwb, setCopiedAwb] = useState(false);
+
   const [cancelOpen, setCancelOpen] = useState(false);
   const [cancelReason, setCancelReason] = useState("");
   const [cancelRestock, setCancelRestock] = useState(true);
@@ -223,10 +274,11 @@ export default function AdminOrderWorkspacePage() {
   const couriersQ = useQuery({
     queryKey: ["admin", "couriers"],
     queryFn: api.adminCouriers,
-    enabled: bookOpen,
+    enabled: bookOpen || deliveryOpen,
   });
   const enabledCouriers = (couriersQ.data ?? []).filter((c) => c.enabled);
   const effectiveProvider = bookProvider || enabledCouriers[0]?.code || "";
+  const courierOptions = couriersQ.data ?? [];
 
   // returnable lines for the "Raise return" dialog
   const returnableQ = useQuery({
@@ -366,6 +418,77 @@ export default function AdminOrderWorkspacePage() {
       setBookError(errorMessage(err, "Could not book the shipment."));
     } finally {
       setBookBusy(false);
+    }
+  };
+
+  const openDelivery = (initialStatus?: string) => {
+    const provider = order?.courier_provider || "inhouse";
+    setDeliveryPartner(provider);
+    setDeliveryCustom(order?.courier_provider || "");
+    setDeliveryAwb(order?.awb || "");
+    setDeliveryEta(toDateInputValue(order?.estimated_delivery));
+    setDeliveryStatus(
+      initialStatus ??
+        (!order?.courier_provider && order && PRE_SHIPMENT_STATUSES.has(order.status) ? "shipped" : "")
+    );
+    setDeliveryNote("");
+    setDeliveryError(null);
+    setDeliveryOpen(true);
+  };
+
+  const copyAwb = async (value: string) => {
+    try {
+      await navigator.clipboard.writeText(value);
+      setCopiedAwb(true);
+      window.setTimeout(() => setCopiedAwb(false), 2000);
+      toast("Tracking id copied.", "success");
+    } catch {
+      toast("Could not copy — select and copy the tracking id manually.", "error");
+    }
+  };
+
+  const submitDelivery = async (e: FormEvent<HTMLFormElement>) => {
+    e.preventDefault();
+    const provider = (deliveryPartner === "__custom" ? deliveryCustom : deliveryPartner).trim();
+    if (!provider) {
+      setDeliveryError("Choose a delivery partner.");
+      return;
+    }
+    if (provider.length > 60) {
+      setDeliveryError("The partner name must be 60 characters or fewer.");
+      return;
+    }
+    const awb = deliveryAwb.trim();
+    if (awb.length > 40) {
+      setDeliveryError("The tracking id must be 40 characters or fewer.");
+      return;
+    }
+    setDeliveryBusy(true);
+    setDeliveryError(null);
+    try {
+      const result = await api.adminAssignDeliveryPartner(id, {
+        courier_provider: provider,
+        awb,
+        estimated_delivery: deliveryEta || null,
+        status: deliveryStatus || undefined,
+        note: deliveryNote.trim() || undefined,
+      });
+      toast(
+        `Delivery partner for ${result.order_number} set to ${result.courier_name || result.courier_provider}${
+          result.awb ? ` — AWB ${result.awb}` : ""
+        }.`,
+        "success"
+      );
+      setDeliveryOpen(false);
+      await Promise.all([
+        qc.invalidateQueries({ queryKey: ["admin", "order", id] }),
+        qc.invalidateQueries({ queryKey: ["admin", "orders"] }),
+        qc.invalidateQueries({ queryKey: ["admin", "dashboard"] }),
+      ]);
+    } catch (err) {
+      setDeliveryError(errorMessage(err, "Could not assign the delivery partner."));
+    } finally {
+      setDeliveryBusy(false);
     }
   };
 
@@ -572,6 +695,16 @@ export default function AdminOrderWorkspacePage() {
     address.line2,
     [address.city, address.state, address.pincode].filter(Boolean).join(", "),
   ].filter((line): line is string => Boolean(line && line.trim()));
+
+  const activeShipment =
+    data.shipments.find((shipment) => shipment.awb && !shipment.is_return) ??
+    data.shipments.find((shipment) => shipment.awb) ??
+    null;
+  const deliveryAwbValue = activeShipment?.awb || order.awb || "";
+  const deliveryPartnerName = order.courier_name || order.courier_provider || "Not assigned";
+  const deliveryProviderCode = order.courier_provider || activeShipment?.provider_code || null;
+  const showProviderCode = Boolean(deliveryProviderCode && deliveryProviderCode !== deliveryPartnerName);
+  const deliveryTrackUrl = order.track_url || `/track?order_id=${order.id}`;
 
   return (
     <div>
@@ -984,6 +1117,84 @@ export default function AdminOrderWorkspacePage() {
             </div>
           </SectionCard>
 
+          <SectionCard
+            title="Delivery"
+            icon={<Truck className="h-4 w-4" />}
+            action={
+              <Button variant="outline" size="sm" onClick={() => openDelivery()} disabled={deliveryBusy}>
+                {order.courier_provider ? "Edit delivery partner" : "Assign delivery partner"}
+              </Button>
+            }
+          >
+            <div className="space-y-3">
+              <div>
+                <p className="text-[11px] font-medium uppercase tracking-wide text-muted-foreground">
+                  Partner
+                </p>
+                <p className="font-medium">{deliveryPartnerName}</p>
+                {showProviderCode && (
+                  <p className="font-mono text-[11px] text-muted-foreground">{deliveryProviderCode}</p>
+                )}
+              </div>
+
+              <div>
+                <p className="text-[11px] font-medium uppercase tracking-wide text-muted-foreground">
+                  Tracking id (AWB)
+                </p>
+                {deliveryAwbValue ? (
+                  <div className="flex items-center gap-2">
+                    <span className="break-all font-mono text-sm">{deliveryAwbValue}</span>
+                    <button
+                      type="button"
+                      onClick={() => copyAwb(deliveryAwbValue)}
+                      aria-label="Copy tracking id"
+                      className="rounded-md p-1 text-muted-foreground hover:bg-muted hover:text-foreground"
+                    >
+                      {copiedAwb ? (
+                        <Check className="h-3.5 w-3.5 text-heal-600" />
+                      ) : (
+                        <Copy className="h-3.5 w-3.5" />
+                      )}
+                    </button>
+                  </div>
+                ) : (
+                  <p className="text-sm text-muted-foreground">—</p>
+                )}
+              </div>
+
+              <div>
+                <p className="text-[11px] font-medium uppercase tracking-wide text-muted-foreground">
+                  Estimated delivery
+                </p>
+                <p className="text-sm">
+                  {order.estimated_delivery ? formatDate(order.estimated_delivery) : "—"}
+                </p>
+              </div>
+
+              <div className="flex flex-wrap gap-2">
+                <Button asChild variant="outline" size="sm">
+                  <Link href={deliveryTrackUrl}>
+                    <MapPin className="h-4 w-4" /> Track
+                  </Link>
+                </Button>
+                {order.tracking_url && (
+                  <Button asChild variant="outline" size="sm">
+                    <a href={order.tracking_url} target="_blank" rel="noopener noreferrer">
+                      <ExternalLink className="h-4 w-4" /> Courier tracking
+                    </a>
+                  </Button>
+                )}
+              </div>
+
+              {activeShipment && (
+                <p className="rounded-md border border-brand-200 bg-brand-50 px-3 py-2 text-[11px] text-brand-800">
+                  Booked through the courier API — the shipment AWB{" "}
+                  <span className="font-mono">{activeShipment.awb}</span> is the source of truth.
+                </p>
+              )}
+            </div>
+          </SectionCard>
+
           <SectionCard title="Money" icon={<Wallet className="h-4 w-4" />}>
             <dl className="grid grid-cols-2 gap-2">
               <div className="rounded-lg bg-muted/40 p-3">
@@ -1345,6 +1556,166 @@ export default function AdminOrderWorkspacePage() {
                 {bookBusy ? "Booking…" : "Book shipment"}
               </Button>
               <Button type="button" variant="ghost" onClick={() => setBookOpen(false)} disabled={bookBusy}>
+                Cancel
+              </Button>
+            </div>
+          </form>
+        </Dialog>
+      )}
+
+      {/* -------------------------------------------------- delivery dialog */}
+      {deliveryOpen && (
+        <Dialog
+          title={order.courier_provider ? "Edit delivery partner" : "Assign delivery partner"}
+          description={`Attach a delivery partner and tracking id to ${order.order_number}.`}
+          onClose={() => {
+            if (!deliveryBusy) setDeliveryOpen(false);
+          }}
+        >
+          <form onSubmit={submitDelivery} className="space-y-4" noValidate>
+            {deliveryError && (
+              <p role="alert" className={cn(inlineErrorClass, "flex items-start gap-2")}>
+                <AlertCircle className="mt-0.5 h-3.5 w-3.5 shrink-0" />
+                <span>{deliveryError}</span>
+              </p>
+            )}
+
+            <div>
+              <label htmlFor="delivery-partner" className={labelClass}>
+                Delivery partner
+              </label>
+              <select
+                id="delivery-partner"
+                className={selectClass}
+                value={deliveryPartner}
+                onChange={(e) => setDeliveryPartner(e.target.value)}
+                disabled={deliveryBusy}
+              >
+                {courierOptions.map((courier) => (
+                  <option key={courier.code} value={courier.code}>
+                    {courier.name} ({courier.code}){!courier.enabled ? " — disabled" : ""}
+                  </option>
+                ))}
+                {deliveryPartner &&
+                  deliveryPartner !== "__custom" &&
+                  !courierOptions.some((courier) => courier.code === deliveryPartner) && (
+                    <option value={deliveryPartner}>{deliveryPartner} (current)</option>
+                  )}
+                <option value="__custom">Other / custom partner…</option>
+              </select>
+              {couriersQ.isLoading && (
+                <p className="mt-1 flex items-center gap-1.5 text-[11px] text-muted-foreground">
+                  <Loader2 className="h-3 w-3 animate-spin" /> Loading courier providers…
+                </p>
+              )}
+              {couriersQ.isError && (
+                <p className="mt-1 text-[11px] text-alert-600">
+                  Could not load the courier list — you can still type a custom partner below.
+                </p>
+              )}
+            </div>
+
+            {deliveryPartner === "__custom" && (
+              <div>
+                <label htmlFor="delivery-custom" className={labelClass}>
+                  Partner name <span className="text-alert-600">*</span>
+                </label>
+                <Input
+                  id="delivery-custom"
+                  value={deliveryCustom}
+                  onChange={(e) => setDeliveryCustom(e.target.value)}
+                  placeholder="e.g. City courier"
+                  maxLength={60}
+                  disabled={deliveryBusy}
+                />
+              </div>
+            )}
+
+            <div>
+              <label htmlFor="delivery-awb" className={labelClass}>
+                Tracking id / AWB
+              </label>
+              <Input
+                id="delivery-awb"
+                className="font-mono"
+                value={deliveryAwb}
+                onChange={(e) => setDeliveryAwb(e.target.value)}
+                placeholder="e.g. 1234567890"
+                maxLength={40}
+                disabled={deliveryBusy}
+              />
+              <p className="mt-1 text-[11px] text-muted-foreground">
+                Leave blank for in-house delivery. Up to 40 characters.
+              </p>
+            </div>
+
+            <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+              <div>
+                <label htmlFor="delivery-eta" className={labelClass}>
+                  Estimated delivery
+                </label>
+                <Input
+                  id="delivery-eta"
+                  type="date"
+                  value={deliveryEta}
+                  onChange={(e) => setDeliveryEta(e.target.value)}
+                  disabled={deliveryBusy}
+                />
+              </div>
+              <div>
+                <label htmlFor="delivery-status" className={labelClass}>
+                  Order status
+                </label>
+                <select
+                  id="delivery-status"
+                  className={selectClass}
+                  value={deliveryStatus}
+                  onChange={(e) => setDeliveryStatus(e.target.value)}
+                  disabled={deliveryBusy}
+                >
+                  <option value="">Keep current status ({statusLabel(order.status)})</option>
+                  {ORDER_STATUSES.map((status) => (
+                    <option key={status} value={status}>
+                      {statusLabel(status)}
+                    </option>
+                  ))}
+                </select>
+              </div>
+            </div>
+
+            <div>
+              <label htmlFor="delivery-note" className={labelClass}>
+                Note
+              </label>
+              <textarea
+                id="delivery-note"
+                className={textareaClass}
+                value={deliveryNote}
+                onChange={(e) => setDeliveryNote(e.target.value)}
+                placeholder="Optional note for the status history"
+                disabled={deliveryBusy}
+              />
+            </div>
+
+            <div className="flex flex-wrap gap-2 border-t pt-3">
+              <Button type="submit" disabled={deliveryBusy}>
+                {deliveryBusy ? (
+                  <Loader2 className="h-4 w-4 animate-spin" />
+                ) : (
+                  <Truck className="h-4 w-4" />
+                )}
+                {deliveryBusy
+                  ? "Saving…"
+                  : order.courier_provider
+                    ? "Save delivery details"
+                    : "Assign delivery partner"}
+              </Button>
+              <Button
+                type="button"
+                variant="ghost"
+                onClick={() => setDeliveryOpen(false)}
+                disabled={deliveryBusy}
+              >
                 Cancel
               </Button>
             </div>

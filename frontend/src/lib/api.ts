@@ -7,6 +7,7 @@
 import type {
   Address,
   AdminApproveReturnInput,
+  AdminAssignDeliveryPartnerInput,
   AdminBanner,
   AdminBannerInput,
   AdminCancelOrderInput,
@@ -57,6 +58,7 @@ import type {
   Cart,
   Category,
   CorporateQuoteUpdate,
+  DeliveryAssignmentResult,
   DeliveryZoneInput,
   DeliveryZoneUpdate,
   GstReport,
@@ -219,6 +221,26 @@ export const api = {
   trackOrder: (id: string) => request<any>(`/orders/${id}/tracking`),
   cancelOrder: (id: string) => request<any>(`/orders/${id}/cancel`, { method: "POST" }),
 
+  // customer returns (RMA) + GST invoice
+  myReturnableItems: (order_id: string) => request<ReturnableOrder>(`/orders/${order_id}/returnable`),
+  myReturns: (order_id: string) => request<{ items: ReturnDetail[] }>(`/orders/${order_id}/returns`),
+  requestReturn: (
+    order_id: string,
+    input: {
+      order_item_id: string;
+      quantity: number;
+      reason: string;
+      resolution?: "refund" | "replace";
+    }
+  ) =>
+    request<ReturnDetail>(`/orders/${order_id}/returns`, {
+      method: "POST",
+      body: JSON.stringify(input),
+    }),
+  myInvoice: (order_id: string) => request<AdminInvoice>(`/orders/${order_id}/invoice`),
+  /** Same reason as adminInvoiceHtml: the document needs the Bearer header. */
+  myInvoiceHtml: (order_id: string) => requestText(`/orders/${order_id}/invoice.html`),
+
   // addresses
   addresses: () => request<Address[]>("/addresses"),
   createAddress: (data: Partial<Address>) => request<Address>("/addresses", { method: "POST", body: JSON.stringify(data) }),
@@ -244,10 +266,25 @@ export const api = {
   // admin — orders
   adminOrders: (params: { status?: string; page?: number; page_size?: number } = {}) =>
     request<AdminOrdersPage>(`/admin/orders${qs(params)}`),
-  adminUpdateOrderStatus: (order_id: string, data: { status: string; note?: string; awb?: string }) =>
+  adminUpdateOrderStatus: (
+    order_id: string,
+    data: {
+      status: string;
+      note?: string;
+      awb?: string;
+      courier_provider?: string;
+      estimated_delivery?: string | null;
+    }
+  ) =>
     request<{ id: string; status: string }>(`/admin/orders/${order_id}/status`, {
       method: "POST",
       body: JSON.stringify(data),
+    }),
+  /** Attach a delivery partner + tracking id without booking through the courier API. */
+  adminAssignDeliveryPartner: (order_id: string, input: AdminAssignDeliveryPartnerInput) =>
+    request<DeliveryAssignmentResult>(`/admin/orders/${order_id}/assignment`, {
+      method: "POST",
+      body: JSON.stringify(input),
     }),
   adminOrderDetail: (order_id: string) => request<AdminOrderDetail>(`/admin/orders/${order_id}`),
 

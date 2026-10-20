@@ -213,7 +213,13 @@ export interface AdminOrderDetailOrder {
   is_corporate: boolean;
   po_reference: string | null;
   courier_provider: string | null;
+  /** Friendly courier name resolved from the provider code (falls back to the code). */
+  courier_name: string | null;
   awb: string | null;
+  /** Courier's public tracking page for this AWB — null when we can't build one. */
+  tracking_url: string | null;
+  /** Internal storefront tracking page, e.g. "/track?order_id=…". */
+  track_url: string | null;
   estimated_delivery: string | null;
   delivered_at: string | null;
   created_at: string | null;
@@ -346,6 +352,31 @@ export interface AdminTrackingRefreshResult {
   events: number;
   shipment_status?: string;
   order_status?: string;
+}
+
+/** Body for POST /admin/orders/{id}/assignment — attach a partner + tracking id
+ *  without booking through a courier API. */
+export interface AdminAssignDeliveryPartnerInput {
+  courier_provider: string;
+  /** Tracking / AWB id. Null or "" clears it (e.g. in-house delivery). */
+  awb?: string | null;
+  /** "YYYY-MM-DD" or an ISO datetime. */
+  estimated_delivery?: string | null;
+  /** Any order status; omit to keep the current one. */
+  status?: string | null;
+  note?: string | null;
+}
+
+export interface DeliveryAssignmentResult {
+  order_id: string;
+  order_number: string;
+  status: string;
+  courier_provider: string | null;
+  courier_name: string | null;
+  awb: string | null;
+  estimated_delivery: string | null;
+  tracking_url: string | null;
+  track_url: string;
 }
 
 export interface AdminRefundSummary {
