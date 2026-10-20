@@ -1,6 +1,7 @@
+import ssl
 from collections.abc import AsyncGenerator
-from urllib.parse import urlparse
 
+from sqlalchemy.engine import URL, make_url
 from sqlalchemy.ext.asyncio import (
     AsyncSession,
     async_sessionmaker,
@@ -16,26 +17,50 @@ class Base(DeclarativeBase):
     """Base class for all SQLAlchemy models."""
 
 
-def _connect_args(url: str) -> dict[str, object]:
-    """Driver options that depend on the hosted Postgres we connect to.
+def engine_config(raw_url: str) -> tuple[URL, dict[str, object]]:
+    """Translate a hosted-Postgres URL into SQLAlchemy URL + asyncpg options.
 
-    Supabase's Supavisor *transaction* pooler (port 6543) multiplexes many
-    clients over one server connection, so server-side prepared statements
-    cannot be cached per client. asyncpg then fails with errors like
-    ``prepared statement "__asyncpg_stmt_1__" does not exist``. Session mode
-    (port 5432) and direct connections keep the cache, so only the transaction
-    pooler gets the cache disabled.
+    Two things need handling that asyncpg does not do on its own once
+    SQLAlchemy has split the DSN:
+
+    * ``?sslmode=require`` (what Supabase/psycopg document) is not an asyncpg
+      connect() argument — passing it through raises ``TypeError``. It is
+      converted to ``ssl="require"`` and removed from the URL.
+    * Supabase's Supavisor *transaction* pooler (port 6543) multiplexes clients,
+      so server-side prepared statements cannot be cached per client. asyncpg
+      then fails with ``prepared statement "__asyncpg_stmt_..." does not exist``;
+      disable the cache for that port only.
     """
-    args: dict[str, object] = {}
-    if urlparse(url).port == 6543:
-        args["statement_cache_size"] = 0
-    return args
+    url = make_url(raw_url)
+    query = dict(url.query)
+    connect_args: dict[str, object] = {}
 
+    sslmode = query.pop("sslmode", None)
+    host = (url.host or "").lower()
+    if sslmode:
+        if sslmode in ("verify-ca", "verify-full"):
+            connect_args["ssl"] = ssl.create_default_context()
+        elif sslmode != "disable":
+            connect_args["ssl"] = "require"
+    elif "supabase.co" in host or "supabase.com" in host:
+        # Supabase rejects unencrypted connections; "require" matches psql
+        # semantics (encrypt, but do not validate the pooler certificate chain).
+        connect_args["ssl"] = "require"
+
+    if url.port == 6543:
+        connect_args["statement_cache_size"] = 0
+
+    if query != dict(url.query):
+        url = url.set(query=query)
+    return url, connect_args
+
+
+db_url, db_connect_args = engine_config(settings.database_url)
 
 _engine_options: dict[str, object] = {
     "echo": settings.debug,
     "pool_pre_ping": True,
-    "connect_args": _connect_args(settings.database_url),
+    "connect_args": db_connect_args,
     "future": True,
 }
 
@@ -49,7 +74,7 @@ else:
         pool_recycle=settings.db_pool_recycle_seconds,
     )
 
-engine = create_async_engine(settings.database_url, **_engine_options)
+engine = create_async_engine(db_url, **_engine_options)
 
 AsyncSessionLocal = async_sessionmaker(
     engine, class_=AsyncSession, expire_on_commit=False, future=True
