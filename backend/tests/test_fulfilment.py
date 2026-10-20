@@ -494,3 +494,93 @@ class TestReports:
         assert bad.status_code == 422
         assert (await client.get("/api/v1/admin/reports/sales")).status_code == 401
         assert (await client.get("/api/v1/admin/reports/gst")).status_code == 401
+
+
+class TestDeliveryPartnerAssignment:
+    async def _paid_order(self, client: AsyncClient, tag: str = "assign"):
+        admin = await _admin_headers()
+        product_id = await _seed_product()
+        order, customer = await _place_order(client, product_id, payment="upi", tag=tag)
+        done = await client.post(f"/api/v1/payments/mock/complete?order_id={order['id']}", headers=customer)
+        assert done.status_code == 200, done.text
+        return admin, order
+
+    async def test_assign_partner_and_tracking_id(self, client: AsyncClient):
+        admin, order = await self._paid_order(client)
+        order_id = order["id"]
+
+        assigned = await client.post(
+            f"/api/v1/admin/orders/{order_id}/assignment",
+            json={"courier_provider": "delhivery", "awb": "AWB123456789"},
+            headers=admin,
+        )
+        assert assigned.status_code == 200, assigned.text
+        body = assigned.json()
+        assert body["courier_provider"] == "delhivery"
+        assert body["courier_name"] == "Delhivery"
+        assert body["awb"] == "AWB123456789"
+        assert body["tracking_url"].endswith("AWB123456789")
+        assert body["status"] == "payment_confirmed"  # unchanged without an explicit status
+
+        detail = (await client.get(f"/api/v1/admin/orders/{order_id}", headers=admin)).json()
+        assert detail["order"]["courier_provider"] == "delhivery"
+        assert detail["order"]["awb"] == "AWB123456789"
+        assert detail["order"]["tracking_url"].startswith("https://")
+        assert detail["order"]["track_url"] == f"/track?order_id={order_id}"
+        assert any("Delivery partner assigned" in (row["note"] or "") for row in detail["status_history"])
+
+    async def test_assign_with_status_advance_and_eta(self, client: AsyncClient):
+        admin, order = await self._paid_order(client, tag="assignstatus")
+        resp = await client.post(
+            f"/api/v1/admin/orders/{order['id']}/assignment",
+            json={
+                "courier_provider": "inhouse",
+                "awb": "RIDER-42",
+                "status": "shipped",
+                "estimated_delivery": "2026-10-25",
+            },
+            headers=admin,
+        )
+        assert resp.status_code == 200, resp.text
+        assert resp.json()["status"] == "shipped"
+        assert resp.json()["estimated_delivery"].startswith("2026-10-25")
+        assert resp.json()["courier_name"] == "In-house rider"
+
+        detail = (await client.get(f"/api/v1/admin/orders/{order['id']}", headers=admin)).json()
+        assert any(row["to_status"] == "shipped" for row in detail["status_history"])
+        # A custom partner has no public tracking template.
+        assert resp.json()["tracking_url"] is None
+
+    async def test_assignment_validation(self, client: AsyncClient):
+        admin, order = await self._paid_order(client, tag="assignbad")
+        missing = await client.post(
+            f"/api/v1/admin/orders/{order['id']}/assignment", json={"awb": "X"}, headers=admin
+        )
+        assert missing.status_code == 422
+        bad_status = await client.post(
+            f"/api/v1/admin/orders/{order['id']}/assignment",
+            json={"courier_provider": "delhivery", "status": "teleported"},
+            headers=admin,
+        )
+        assert bad_status.status_code == 422
+        bad_eta = await client.post(
+            f"/api/v1/admin/orders/{order['id']}/assignment",
+            json={"courier_provider": "delhivery", "estimated_delivery": "next tuesday"},
+            headers=admin,
+        )
+        assert bad_eta.status_code == 422
+        assert (await client.post(f"/api/v1/admin/orders/{uuid.uuid4()}/assignment", json={"courier_provider": "x"})).status_code in (401, 403)
+
+    async def test_status_update_can_carry_partner_and_awb(self, client: AsyncClient):
+        admin, order = await self._paid_order(client, tag="statuspartner")
+        resp = await client.post(
+            f"/api/v1/admin/orders/{order['id']}/status",
+            json={"status": "shipped", "courier_provider": "shiprocket", "awb": "SR99887766"},
+            headers=admin,
+        )
+        assert resp.status_code == 200, resp.text
+        detail = (await client.get(f"/api/v1/admin/orders/{order['id']}", headers=admin)).json()
+        assert detail["order"]["status"] == "shipped"
+        assert detail["order"]["courier_provider"] == "shiprocket"
+        assert detail["order"]["awb"] == "SR99887766"
+        assert detail["order"]["tracking_url"].startswith("https://shiprocket.co/tracking/")

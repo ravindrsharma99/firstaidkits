@@ -73,6 +73,24 @@ STATUS_RANK = {
 
 REFUND_COUNTED_STATUSES = ("pending", "processed", "succeeded")
 
+# Public tracking pages for the integrated couriers (used for the admin's
+# "Track" shortcut). Custom/other partners simply get no link.
+COURIER_TRACKING_URLS: dict[str, str] = {
+    "shiprocket": "https://shiprocket.co/tracking/{awb}",
+    "shiprocket_quick": "https://shiprocket.co/tracking/{awb}",
+    "delhivery": "https://www.delhivery.com/track/package/{awb}",
+    "ecom_express": "https://ecomexpress.in/tracking/?awb_field={awb}",
+    "borzo": "https://borzo.com/tracking/{awb}",
+}
+
+
+def tracking_url(provider: str | None, awb: str | None) -> str | None:
+    if not provider or not awb:
+        return None
+    template = COURIER_TRACKING_URLS.get(provider)
+    return template.format(awb=awb) if template else None
+
+
 
 def _money(value) -> Decimal:
     return Decimal(str(value or "0.00")).quantize(Decimal("0.01"))
@@ -275,6 +293,47 @@ class FulfilmentService:
 
         await self.db.flush()
         return shipment
+
+    # ------------------------------------------------------- manual assignment
+    async def assign_partner(
+        self,
+        order: Order,
+        *,
+        provider: str,
+        awb: str | None,
+        estimated_delivery: datetime | None = None,
+        status: str | None = None,
+        note: str | None = None,
+        actor: str = "admin",
+    ) -> Order:
+        """Attach a delivery partner + tracking id without calling a courier API.
+
+        Used when the parcel travels with a courier we have not integrated (or
+        when the AWB is booked on the courier's own portal).
+        """
+        label = f"Delivery partner assigned: {provider}"
+        if awb:
+            label += f" (AWB {awb})"
+        order.courier_provider = provider
+        order.awb = awb or None
+        if estimated_delivery is not None:
+            order.estimated_delivery = estimated_delivery
+
+        if status and status != order.status:
+            await self._advance(order, status, note or label, actor=actor)
+        else:
+            self.db.add(
+                OrderStatusHistory(
+                    id=str(uuid4()),
+                    order_id=order.id,
+                    from_status=order.status,
+                    to_status=order.status,
+                    note=note or label,
+                    actor=actor,
+                )
+            )
+        await self.db.flush()
+        return order
 
     async def schedule_pickup(self, shipment: Shipment) -> Shipment:
         if shipment.status in ("cancelled", "delivered"):
@@ -599,7 +658,10 @@ class FulfilmentService:
                 "is_corporate": order.is_corporate,
                 "po_reference": order.po_reference,
                 "courier_provider": order.courier_provider,
+                "courier_name": self._courier_name(order.courier_provider),
                 "awb": order.awb,
+                "tracking_url": tracking_url(order.courier_provider, order.awb),
+                "track_url": f"/track?order_id={order.id}",
                 "estimated_delivery": _iso(order.estimated_delivery),
                 "delivered_at": _iso(order.delivered_at),
                 "created_at": _iso(order.created_at),
@@ -683,6 +745,17 @@ class FulfilmentService:
                 "courier_mock_mode": await mock_couriers_enabled(self.db),
             },
         }
+
+    @staticmethod
+    def _courier_name(code: str | None) -> str | None:
+        if not code:
+            return None
+        from app.modules.settings.registry import COURIERS
+
+        for row in COURIERS:
+            if row["code"] == code:
+                return row["name"]
+        return code
 
     # ------------------------------------------------------------------ helper
     async def _advance(self, order: Order, new_status: str, note: str, actor: str = "admin") -> None:

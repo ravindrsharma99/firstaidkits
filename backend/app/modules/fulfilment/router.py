@@ -14,7 +14,7 @@ from app.core.deps import require_admin
 from app.models.shipping import Shipment
 from app.models.user import User
 from app.modules.admin.common import audit
-from app.modules.fulfilment.service import FulfilmentService
+from app.modules.fulfilment.service import FulfilmentService, tracking_url
 from app.modules.orders.invoicing import build_invoice, render_invoice_html
 from app.modules.payments.refund_service import RefundService
 
@@ -130,6 +130,82 @@ async def cancel_shipment(shipment_id: str, db: AsyncSession = Depends(get_db), 
     audit(db, admin, "cancel_shipment", "shipment", shipment.id, f"awb={shipment.awb}")
     await db.flush()
     return _shipment_payload(shipment)
+
+
+# ------------------------------------------------- delivery partner assignment
+@router.post("/orders/{order_id}/assignment")
+async def assign_delivery_partner(
+    order_id: str,
+    payload: dict | None = None,
+    db: AsyncSession = Depends(get_db),
+    admin: User = Depends(require_admin),
+):
+    """Attach a delivery partner + tracking id without calling a courier API.
+
+    Useful for couriers we have not integrated, or when the AWB was booked on
+    the courier's own portal. Optionally moves the order to a new status.
+    """
+    from datetime import datetime, timezone
+
+    from app.models.enums import OrderStatus
+
+    payload = payload or {}
+    partner = str(payload.get("courier_provider") or "").strip()
+    if not partner:
+        raise HTTPException(status_code=422, detail="Choose a delivery partner.")
+    if len(partner) > 60:
+        raise HTTPException(status_code=422, detail="Delivery partner name is too long (max 60 characters).")
+
+    awb = None
+    if payload.get("awb") is not None:
+        awb = str(payload["awb"]).strip() or None
+        if awb and len(awb) > 40:
+            raise HTTPException(status_code=422, detail="Tracking id is too long (max 40 characters).")
+
+    estimated = None
+    if payload.get("estimated_delivery"):
+        try:
+            estimated = datetime.fromisoformat(str(payload["estimated_delivery"]).replace("Z", "+00:00"))
+        except ValueError:
+            raise HTTPException(status_code=422, detail="estimated_delivery must be an ISO date.")
+        if estimated.tzinfo is None:
+            estimated = estimated.replace(tzinfo=timezone.utc)
+
+    status = payload.get("status") or None
+    if status and status not in {row.value for row in OrderStatus}:
+        raise HTTPException(status_code=422, detail="Invalid order status.")
+
+    service = FulfilmentService(db)
+    order = await service.load_order(order_id)
+    await service.assign_partner(
+        order,
+        provider=partner,
+        awb=awb,
+        estimated_delivery=estimated,
+        status=status,
+        note=payload.get("note"),
+        actor=admin.email,
+    )
+    audit(
+        db,
+        admin,
+        "assign_delivery_partner",
+        "order",
+        order.id,
+        f"{order.order_number} partner={partner} awb={order.awb or '—'} status={order.status}",
+    )
+    await db.flush()
+    return {
+        "order_id": order.id,
+        "order_number": order.order_number,
+        "status": order.status,
+        "courier_provider": order.courier_provider,
+        "courier_name": service._courier_name(order.courier_provider),
+        "awb": order.awb,
+        "estimated_delivery": order.estimated_delivery.isoformat() if order.estimated_delivery else None,
+        "tracking_url": tracking_url(order.courier_provider, order.awb),
+        "track_url": f"/track?order_id={order.id}",
+    }
 
 
 # --------------------------------------------------------------- cancel order

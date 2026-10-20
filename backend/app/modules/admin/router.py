@@ -90,8 +90,24 @@ async def update_order_status(order_id: str, payload: dict, db: AsyncSession = D
     order.status = new_status
     if new_status == OrderStatus.DELIVERED.value:
         order.delivered_at = datetime.now(timezone.utc)
-    if new_status == OrderStatus.SHIPPED.value and payload.get("awb"):
-        order.awb = payload["awb"]
+
+    # A delivery partner / tracking id can be attached with any status change
+    # (typically when moving to 'shipped', but also for manual couriers).
+    if payload.get("courier_provider"):
+        order.courier_provider = str(payload["courier_provider"]).strip()[:60]
+    if payload.get("awb") is not None:
+        order.awb = (str(payload["awb"]).strip() or None)
+        if order.awb and len(order.awb) > 40:
+            order.awb = order.awb[:40]
+    if payload.get("estimated_delivery"):
+        try:
+            from datetime import timezone as _tz
+
+            eta = datetime.fromisoformat(str(payload["estimated_delivery"]).replace("Z", "+00:00"))
+            order.estimated_delivery = eta if eta.tzinfo else eta.replace(tzinfo=_tz.utc)
+        except ValueError:
+            pass
+
     db.add(OrderStatusHistory(id=str(uuid4()), order_id=order.id, from_status=prev, to_status=new_status, note=payload.get("note"), actor=staff.email))
     await db.flush()
     try:

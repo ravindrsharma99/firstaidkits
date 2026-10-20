@@ -105,7 +105,7 @@ provisioned.
 | `/admin/settings` | **Feature flags** (on/off): COD, guest checkout, reviews, corporate quotes, prescriptions, kit builder, maintenance mode |
 | `/admin/notifications` | Transactional notification audit trail (mock sends labelled) |
 | `/admin/orders/{id}` | Full order detail: payments, refunds, shipments + tracking, timeline, allowed actions |
-| `/admin/orders/{id}` (actions) | **Book shipments** (per courier, AWB + label), schedule pickup, refresh tracking, cancel shipment, cancel order with restock, **issue refunds**, open the **GST tax invoice** |
+| `/admin/orders/{id}` (actions) | **Book shipments** (per courier, AWB + label), **assign a delivery partner + tracking id manually** (any courier, any status change), schedule pickup, refresh tracking, cancel shipment, cancel order with restock, **issue refunds**, open the **GST tax invoice** |
 | `/admin/invoice-settings` | Seller legal name, address, GSTIN/PAN, place of supply, invoice number prefix and terms |
 | `/admin/reports/*` | Sales (daily series, AOV, payment mix, top products/coupons, refunds) and GST summary (per rate, CGST/SGST vs IGST) |
 | `/admin/returns` | Returns/RMA queue: raise per order line, approve (optionally book a return pickup), reject, receive with restock, refund |
@@ -151,6 +151,14 @@ Public consumers read `GET /api/v1/site/config`; admins read/write
   Disabled couriers cannot be used, prepaid orders cannot ship before capture,
   and one forward shipment is allowed per order. Mock bookings are flagged
   `is_mock` and always carry a `MOCK…` AWB.
+- **Manual assignment**: `POST /api/v1/admin/orders/{id}/assignment` attaches a
+  delivery partner and tracking id without calling a courier API — for
+  un-integrated or in-house couriers, or AWBs booked on the courier's own
+  portal. It can optionally move the order to a new status, and the order
+  payload exposes `courier_name`, `tracking_url` (the courier's public page when
+  known) and `track_url` (the storefront tracking page). Customers see the
+  partner, AWB and ETA on their order, and can download the GST invoice and
+  raise a return from their account.
 - **Tracking** refreshes append courier events and advance the order status
   (`shipped → in_transit → out_for_delivery → delivered`), firing the matching
   customer notification.
@@ -198,5 +206,5 @@ Public consumers read `GET /api/v1/site/config`; admins read/write
 ## ✅ Tests
 
 ```bash
-cd backend && ./.venv/bin/python -m pytest tests/ -q   # 148 passing
+cd backend && ./.venv/bin/python -m pytest tests/ -q   # 165 passing
 ```

@@ -158,6 +158,10 @@ async def my_invoice_html(order_id: str, db: AsyncSession = Depends(get_db), use
     from app.modules.orders.invoicing import build_invoice, render_invoice_html
 
     order = await _authorize_order(db, order_id, user)
+    if order.status == "placed":
+        from fastapi import HTTPException
+
+        raise HTTPException(status_code=409, detail="An invoice is available once the order is confirmed.")
     invoice = await build_invoice(db, order)
     return HTMLResponse(render_invoice_html(invoice))
 
