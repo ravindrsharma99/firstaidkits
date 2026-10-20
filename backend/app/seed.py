@@ -363,7 +363,7 @@ async def seed() -> None:
         # Categories
         cat_map: dict[str, Category] = {}
         for i, (name, slug) in enumerate(CATEGORIES):
-            c = Category(id=str(uuid4()), name=name, slug=slug, description=f"{name} for home, office, travel and industrial use.", image_url=f"/images/categories/{slug}.svg", sort_order=i)
+            c = Category(id=str(uuid4()), name=name, slug=slug, description=f"{name} for home, office, travel and industrial use.", image_url=f"/images/categories/{slug}.jpg", sort_order=i)
             cat_map[slug] = c
             db.add(c)
 
@@ -384,7 +384,7 @@ async def seed() -> None:
                 requires_prescription=rx,
                 is_custom_kit_component="Individual" in slug or "refill" in slug,
             )
-            p.images.append(ProductImage(id=str(uuid4()), url=f"/images/products/{_slugify(name)}.svg", alt_text=name))
+            p.images.append(ProductImage(id=str(uuid4()), url=f"/images/products/{_slugify(name)}.jpg", alt_text=name))
             db.add(p)
             # Distribute stock across the first two warehouses.
             for w in warehouses[:2]:
@@ -405,7 +405,7 @@ async def seed() -> None:
             db.add(DeliveryZone(id=str(uuid4()), name=name, pincode_prefix=prefix, delivery_method=method, base_charge=Decimal(charge), cod_allowed=True, eta_days_min=2, eta_days_max=5))
 
         db.add(PickupLocation(id=str(uuid4()), name="Gurugram Store", address_line="Sector 18 Market", city="Gurugram", state="Haryana", pincode="122015", phone="+911244000000"))
-        db.add(Banner(id=str(uuid4()), title="Be Ready for Anything", subtitle="Trusted first-aid kits for home, office & travel", image_url="/images/hero.svg", placement="home_hero", sort_order=0))
+        db.add(Banner(id=str(uuid4()), title="Be Ready for Anything", subtitle="Trusted first-aid kits for home, office & travel", image_url="/images/hero.jpg", placement="home_hero", sort_order=0))
         db.add(AdminSetting(key="free_shipping_threshold", value="400.00", description="Free delivery applies when eligible subtotal is strictly greater than this"))
         db.add(AdminSetting(key="free_shipping_enabled", value="true", description="Master switch for the free-delivery promotion"))
 

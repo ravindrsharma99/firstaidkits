@@ -74,8 +74,8 @@ export default function HomePage() {
           </div>
           <div className="relative hidden md:block aspect-[16/9] overflow-hidden rounded-2xl shadow-2xl border border-white/15">
             <Image
-              src="/images/hero.svg"
-              alt="Illustration of a stocked first-aid kit with bandages, mask and medicine"
+              src="/images/hero.jpg"
+              alt="A stocked first-aid kit with bandages, a thermometer and plasters"
               fill
               sizes="(max-width:768px) 100vw, 50vw"
               className="object-cover"
@@ -148,8 +148,8 @@ export default function HomePage() {
           </div>
           <div className="relative aspect-[12/7] overflow-hidden rounded-2xl border border-white/10 shadow-xl">
             <Image
-              src="/images/emergency.svg"
-              alt="Emergency disaster preparedness kit illustration"
+              src="/images/emergency.jpg"
+              alt="Emergency preparedness kit with a thermal blanket"
               fill
               sizes="(max-width:768px) 100vw, 50vw"
               className="object-cover"
