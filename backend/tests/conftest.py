@@ -21,6 +21,8 @@ os.environ["USE_MOCK_COURIERS"] = "true"
 os.environ["USE_MOCK_PAYMENTS"] = "true"
 os.environ["SECRET_KEY"] = "test-secret-key"
 os.environ["RAZORPAY_WEBHOOK_SECRET"] = "test-webhook-secret"
+# Rate limiting is exercised explicitly in tests/test_rate_limit.py.
+os.environ["RATE_LIMIT_ENABLED"] = "false"
 
 import pytest_asyncio
 from httpx import ASGITransport, AsyncClient

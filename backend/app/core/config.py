@@ -27,6 +27,11 @@ class Settings(BaseSettings):
 
     # --- Database ---
     database_url: str = "postgresql+asyncpg://postgres:postgres@localhost:5432/firstaidpro"
+    # Keep well below the pool size Supabase's pooler allows for the compute
+    # tier; a single Render instance only needs a handful of connections.
+    db_pool_size: int = 5
+    db_max_overflow: int = 5
+    db_pool_recycle_seconds: int = 1800
 
     # --- Redis ---
     redis_url: str = "redis://localhost:6379/0"
@@ -98,6 +103,14 @@ class Settings(BaseSettings):
     free_shipping_threshold: str = "400.00"
     default_currency: str = "INR"
     inventory_reservation_ttl_minutes: int = 15
+
+    # --- Abuse protection (credential endpoints) ---
+    rate_limit_enabled: bool = True
+    rate_limit_window_seconds: int = 60
+    login_rate_limit_per_minute: int = 10
+    login_account_rate_limit: int = 5
+    register_rate_limit_per_minute: int = 5
+    refresh_rate_limit_per_minute: int = 30
 
     @property
     def is_production(self) -> bool:
